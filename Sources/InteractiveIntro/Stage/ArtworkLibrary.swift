@@ -33,12 +33,13 @@ final class ArtworkLibrary {
         artwork.flatMap { samples[Key(artwork: $0.key, detail: detail)] }
     }
 
-    func load(_ artwork: IntroArtwork, _ detail: Detail) async {
+    /// - Parameter scale: Pixels per point of the sharp copy. Artwork that comes in many versions can do with fewer.
+    func load(_ artwork: IntroArtwork, _ detail: Detail, scale: CGFloat = 3) async {
         let key = Key(artwork: artwork.key, detail: detail)
         guard samples[key] == nil else { return }
         let count = detail == .full ? particles.count : max(particles.count / 3, 100)
         let task = pending[key] ?? Task { [particles] in
-            guard let image = render(artwork) else { return nil }
+            guard let image = render(artwork, scale: scale) else { return nil }
             let prefersMask = artwork.prefersMask
             return await Task.detached(priority: .userInitiated) {
                 ArtworkSampler.sample(image, count: count, arrangement: particles.arrangement, prefersMask: prefersMask)
@@ -49,9 +50,9 @@ final class ArtworkLibrary {
         pending[key] = nil
     }
 
-    private func render(_ artwork: IntroArtwork) -> CGImage? {
+    private func render(_ artwork: IntroArtwork, scale: CGFloat) -> CGImage? {
         let renderer = ImageRenderer(content: drawing(of: artwork))
-        renderer.scale = 3
+        renderer.scale = scale
         return renderer.cgImage
     }
 

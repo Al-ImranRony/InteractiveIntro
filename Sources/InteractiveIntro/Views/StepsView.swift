@@ -20,8 +20,11 @@ struct StepsView: View {
         .animation(.smooth(duration: 0.35), value: model.currentIndex)
         .sensoryFeedback(.selection, trigger: model.currentIndex) { _, _ in theme.haptics }
         .sensoryFeedback(.impact(weight: .light), trigger: model.answers) { _, _ in
-            // Only for selecting options. Typing already has the keyboard's own feedback.
-            if case .choice = model.currentStep?.kind { theme.haptics } else { false }
+            // Only for options and sliders. Typing already has the keyboard's own feedback.
+            switch model.currentStep?.kind {
+            case .choice, .number: theme.haptics
+            default: false
+            }
         }
     }
 }

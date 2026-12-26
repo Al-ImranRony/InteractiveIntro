@@ -4,14 +4,27 @@ import SwiftUI
 
 /// Cross-fades between the backdrops on either side of the stage position.
 struct BackdropLayers: View, Animatable {
-    struct Item {
+    struct Item: Equatable {
         var color: Color
         var backdrop: IntroBackdrop
     }
 
-    let backdrops: [Item]
+    /// Neighboring stops with the same backdrop, drawn once and never interrupted.
+    struct Run: Identifiable {
+        let item: Item
+        let stops: ClosedRange<Int>
+        var id: Int { stops.lowerBound }
+    }
+
+    private let runs: [Run]
     var position: Double
     let isPaused: Bool
+
+    init(backdrops: [Item], position: Double, isPaused: Bool) {
+        runs = Self.runs(of: backdrops)
+        self.position = position
+        self.isPaused = isPaused
+    }
 
     nonisolated var animatableData: Double {
         get { position }
@@ -19,29 +32,41 @@ struct BackdropLayers: View, Animatable {
     }
 
     var body: some View {
-        let clamped = min(max(position, 0), Double(backdrops.count - 1))
+        let clamped = min(max(position, 0), Double(runs.last?.stops.upperBound ?? 0))
         ZStack {
-            ForEach(visible(at: clamped), id: \.self) { index in
+            ForEach(Self.visible(runs, at: clamped)) { run in
                 // Each layer covers the one before it, so the lower one stays opaque.
-                BackdropView(item: backdrops[index], isPaused: isPaused || abs(clamped - Double(index)) >= 1)
-                    .opacity(min(max(clamped - Double(index) + 1, 0), 1))
+                BackdropView(item: run.item, position: position, isPaused: isPaused || Double(run.id) >= clamped + 1)
+                    .opacity(min(max(clamped - Double(run.id) + 1, 0), 1))
             }
         }
     }
 
-    private func visible(at position: Double) -> [Int] {
-        let lower = Int(position)
-        return backdrops.indices.filter { index in
-            if index == lower || Double(index) < position + 1 && index > lower { return true }
-            // Load the next video early so it is ready when the swipe starts.
-            if index == lower + 1, case .video = backdrops[index].backdrop { return true }
-            return false
+    static func runs(of items: [Item]) -> [Run] {
+        items.indices.reduce(into: []) { runs, index in
+            if let last = runs.last, last.item == items[index] {
+                runs[runs.count - 1] = Run(item: last.item, stops: last.stops.lowerBound...index)
+            } else {
+                runs.append(Run(item: items[index], stops: index...index))
+            }
         }
+    }
+
+    static func visible(_ runs: [Run], at position: Double) -> [Run] {
+        guard let current = runs.firstIndex(where: { Double($0.stops.upperBound) + 1 > position }) else { return [] }
+        let next = current + 1
+        guard runs.indices.contains(next) else { return [runs[current]] }
+        if Double(runs[next].id) < position + 1 { return [runs[current], runs[next]] }
+        // Load the next video early so it is ready when the swipe starts.
+        if case .video = runs[next].item.backdrop, Double(runs[next].id) <= position + 1 { return [runs[current], runs[next]] }
+        return [runs[current]]
     }
 }
 
 private struct BackdropView: View {
     let item: BackdropLayers.Item
+    /// Patterns shift a little with it, so a swipe has depth.
+    let position: Double
     let isPaused: Bool
 
     var body: some View {
@@ -54,14 +79,34 @@ private struct BackdropView: View {
                 AuroraView(colors: colors, isPaused: isPaused)
             case .video(let url, let dimming):
                 LoopingVideo(url: url, isPaused: isPaused)
-                item.color.opacity(dimming)
-                // Keeps text and controls readable over any footage.
-                LinearGradient(
-                    stops: [.init(color: item.color.opacity(0), location: 0.3), .init(color: item.color.opacity(0.92), location: 0.72)],
-                    startPoint: .top, endPoint: .bottom
-                )
+                PictureShade(color: item.color, dimming: dimming)
+            case .wall(let colors, let dimming):
+                WallPattern(colors: colors, background: item.color, position: position, isPaused: isPaused)
+                PictureShade(color: item.color, dimming: dimming)
+            case .grid(let color): GridPattern(color: color, position: position, isPaused: isPaused)
+            case .contours(let color): ContourPattern(color: color, position: position, isPaused: isPaused)
+            case .waves(let color): WavePattern(color: color, position: position, isPaused: isPaused)
+            case .rays(let color): RayPattern(color: color, position: position, isPaused: isPaused)
+            case .bubbles(let colors): BubblePattern(colors: colors, position: position, isPaused: isPaused)
             }
         }
+    }
+}
+
+/// Keeps text and controls readable over any picture.
+private struct PictureShade: View {
+    let color: Color
+    let dimming: Double
+
+    var body: some View {
+        color.opacity(dimming)
+        LinearGradient(
+            stops: [
+                .init(color: color.opacity(0.6), location: 0), .init(color: color.opacity(0), location: 0.17),
+                .init(color: color.opacity(0), location: 0.3), .init(color: color.opacity(0.92), location: 0.72)
+            ],
+            startPoint: .top, endPoint: .bottom
+        )
     }
 }
 

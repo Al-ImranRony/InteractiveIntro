@@ -1,14 +1,14 @@
 import XCTest
 
-/// Plays each brand the way a person would and saves a screenshot of every step.
+/// Plays flows the way a person would, with the detours people take.
 @MainActor
 final class FlowTests: XCTestCase {
     private let app = XCUIApplication()
 
     override func setUp() async throws { continueAfterFailure = false }
 
-    private func launch(_ brand: String?, _ arguments: [String] = []) {
-        app.launchArguments = (brand.map { ["-brand", $0] } ?? []) + arguments
+    private func launch(_ preset: String?, _ arguments: [String] = []) {
+        app.launchArguments = (preset.map { ["-preset", $0] } ?? []) + arguments
         app.launch()
     }
 
@@ -34,56 +34,56 @@ final class FlowTests: XCTestCase {
         for line in lines { XCTAssertTrue(app.staticTexts[line].waitForExistence(timeout: 2), "missing “\(line)”") }
     }
 
-    func testTideWithPermission() {
-        launch("tide")
-        snapshot("tide-0-gathering", after: 0.4)
-        snapshot("tide-1-splash", after: 0.7)
+    func testSleepWithPermission() {
+        launch("sleep")
+        snapshot("sleep-0-gathering", after: 0.4)
+        snapshot("sleep-1-splash", after: 0.7)
         expectStep("breathe")
-        snapshot("tide-2-breathe")
+        snapshot("sleep-2-breathe")
         app.swipeLeft()
         expectStep("sleep")
-        snapshot("tide-3-sleep")
+        snapshot("sleep-3-sleep")
         next.tap()
         expectStep("goal")
-        snapshot("tide-4-goal")
+        snapshot("sleep-4-goal")
         XCTAssertFalse(next.isEnabled, "a required question must be answered first")
         app.swipeLeft()
         expectStep("goal")
         app.buttons["intro.option.calm"].tap()
         XCTAssertTrue(next.isEnabled)
-        snapshot("tide-5-calm")
+        snapshot("sleep-5-calm")
         next.tap()
         expectStep("reminder")
-        snapshot("tide-6-reminder")
+        snapshot("sleep-6-reminder")
         next.tap()
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let allow = springboard.buttons["Allow"]
         if allow.waitForExistence(timeout: 5) { allow.tap() }
         expectResult(["goal: calm", "reminder: granted", "viewed 0 breathe", "viewed 1 sleep", "viewed 2 goal", "viewed 3 reminder", "finished"])
-        snapshot("tide-7-result")
+        snapshot("sleep-7-result")
         XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'viewed'")).count, 4, "each step is reported once")
         app.buttons["result.replay"].tap()
         expectStep("breathe")
     }
 
-    func testMarginaliaWithTyping() {
-        launch("marginalia")
-        snapshot("marginalia-1-splash", after: 2)
+    func testReadingWithTyping() {
+        launch("reading")
+        snapshot("reading-1-splash", after: 2)
         expectStep("quote")
-        snapshot("marginalia-2-quote")
+        snapshot("reading-2-quote")
         next.tap()
         expectStep("books")
-        snapshot("marginalia-3-books")
+        snapshot("reading-3-books")
         next.tap()
         expectStep("genres")
         for id in ["fiction", "history", "science", "poetry"] { app.buttons["intro.option.\(id)"].tap() }
-        snapshot("marginalia-4-genres")
+        snapshot("reading-4-genres")
         next.tap()
         expectStep("name")
         let field = app.textFields["intro.field.name"]
         field.tap()
         field.typeText("Rony")
-        snapshot("marginalia-5-name")
+        snapshot("reading-5-name")
         app.buttons["intro.back"].tap()
         expectStep("genres")
         next.tap()
@@ -92,58 +92,72 @@ final class FlowTests: XCTestCase {
         expectResult(["genres: fiction, history, science", "name: Rony"])
     }
 
-    func testPaceWithCustomStep() {
-        launch("pace")
-        snapshot("pace-1-splash", after: 1.6)
+    func testRunningWithNumber() {
+        launch("running", ["-prompts", "off"])
+        snapshot("running-1-splash", after: 1.6)
         expectStep("coach")
-        snapshot("pace-2-coach")
+        snapshot("running-2-coach")
         next.tap()
-        snapshot("pace-3-morph", after: 0.05)
+        snapshot("running-3-morph", after: 0.05)
         expectStep("heart")
-        snapshot("pace-4-heart")
+        snapshot("running-4-heart")
         // Skipping stops at the first question that has to be answered.
         app.buttons["intro.skip"].tap()
         expectStep("race")
         app.buttons["intro.option.half"].tap()
-        snapshot("pace-5-race")
+        snapshot("running-5-race")
         next.tap()
-        let slider = app.sliders.firstMatch
-        XCTAssertTrue(slider.waitForExistence(timeout: 4))
+        expectStep("days")
+        let slider = app.sliders["intro.slider.days"]
         // A drag while the page is still arriving is a swipe, not a slider change.
         Thread.sleep(forTimeInterval: 1.2)
         slider.adjust(toNormalizedSliderPosition: 0.66)
-        XCTAssertNotEqual(slider.value as? String, "3", "the slider must win over the pager and the particle touches")
-        snapshot("pace-6-days")
+        XCTAssertEqual(slider.value as? String, "5", "the slider must win over the pager and the particle touches")
+        snapshot("running-6-days")
         app.buttons["intro.back"].tap()
         expectStep("race")
         next.tap()
-        XCTAssertTrue(slider.waitForExistence(timeout: 4))
+        expectStep("days")
         next.tap()
-        expectResult(["race: half"])
+        expectStep("reminder")
+        next.tap()
+        expectResult(["race: half", "days: 5", "reminder: granted"])
     }
 
-    func testReelSkips() {
-        launch("reel")
-        expectStep("templates")
-        snapshot("reel-1", after: 2.5)
+    func testShortVideoSkips() {
+        launch("short-video")
+        expectStep("watch")
+        snapshot("short-video-1", after: 2.5)
         next.tap()
-        expectStep("looks")
-        snapshot("reel-2", after: 2.5)
+        expectStep("make")
         app.buttons["intro.skip"].tap()
-        expectResult(["Skipped", "skipped at looks"])
+        // A feed cannot start without topics, so skipping stops there.
+        expectStep("topics")
+        app.buttons["intro.option.music"].tap()
+        next.tap()
+        expectStep("handle")
+        let field = app.textFields["intro.field.handle"]
+        field.tap()
+        field.typeText("no spaces allowed")
+        XCTAssertFalse(next.isEnabled, "a handle with spaces must not pass")
     }
 
     func testGalleryAfterSplash() {
         launch(nil)
         snapshot("gallery-0-splash", after: 2.2)
-        XCTAssertTrue(app.buttons["brand.tide"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["preset.short-video"].waitForExistence(timeout: 8))
         snapshot("gallery-1", after: 2.5)
-        app.buttons["brand.pace"].tap()
-        expectStep("coach")
+        app.buttons["look.orange-black"].tap()
+        snapshot("gallery-2-orange-black", after: 1.2)
+        app.pickCategory("Finance")
+        snapshot("gallery-3-finance", after: 1.2)
+        app.buttons["preset.invoicing"].tap()
+        expectStep("send")
+        snapshot("gallery-4-invoicing-orange-black", after: 1.2)
     }
 
     func testTouchPushesParticles() {
-        launch("tide")
+        launch("sleep")
         expectStep("breathe")
         // Holding still must not turn into a swipe.
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.32)).press(forDuration: 1.2)
@@ -151,7 +165,7 @@ final class FlowTests: XCTestCase {
     }
 
     func testTappingContinueWhileTheSplashIsStillLanding() {
-        launch("pace")
+        launch("running")
         XCTAssertTrue(next.waitForExistence(timeout: 12))
         next.tap()
         expectStep("heart")
@@ -160,7 +174,7 @@ final class FlowTests: XCTestCase {
     }
 
     func testLargeText() {
-        launch("tide", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"])
+        launch("sleep", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"])
         expectStep("breathe")
         snapshot("large-1")
         next.tap()
@@ -170,7 +184,7 @@ final class FlowTests: XCTestCase {
     }
 
     func testRightToLeft() {
-        launch("marginalia", ["-AppleTextDirection", "YES", "-NSForceRightToLeftWritingDirection", "YES"])
+        launch("reading", ["-AppleTextDirection", "YES", "-NSForceRightToLeftWritingDirection", "YES"])
         expectStep("quote")
         snapshot("rtl-1")
         app.swipeRight()
@@ -184,11 +198,24 @@ final class FlowTests: XCTestCase {
     func testLandscape() {
         XCUIDevice.shared.orientation = .landscapeLeft
         defer { XCUIDevice.shared.orientation = .portrait }
-        launch("pace")
+        launch("running")
         expectStep("coach")
         snapshot("landscape-1")
         app.buttons["intro.skip"].tap()
         expectStep("race")
         snapshot("landscape-2")
+    }
+}
+
+private extension XCUIApplication {
+    /// Scrolls the row of categories until one is on screen, then taps it.
+    func pickCategory(_ name: String) {
+        let chip = buttons["category.\(name)"]
+        for _ in 0..<8 where !(chip.exists && frame.contains(chip.frame)) {
+            let height = buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'category.'")).firstMatch.frame.midY / frame.height
+            coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: height))
+                .press(forDuration: 0.05, thenDragTo: coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: height)))
+        }
+        chip.tap()
     }
 }

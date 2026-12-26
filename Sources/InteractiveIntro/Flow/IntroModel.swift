@@ -88,9 +88,18 @@ final class IntroModel {
             }
         case (.text(_, true, _), .text(let text)):
             if let initial = text.first { return .text(String(initial).uppercased()) }
+        case (.number(_, _, _, let label), _):
+            return .text(label(number(for: step) ?? 0))
         default: break
         }
         return step.artwork
+    }
+
+    /// The value a number step shows, which is its starting value until someone changes it.
+    func number(for step: IntroStep) -> Double? {
+        guard case .number(_, _, let initial, _) = step.kind else { return nil }
+        if case .text(let text) = answers[step.id], let value = Double(text) { return value }
+        return initial
     }
 
     // MARK: Changing
@@ -112,6 +121,7 @@ final class IntroModel {
     /// Called by the pager when a swipe or a programmatic scroll settles on a step.
     func moved(to id: String) {
         guard phase == .steps, let index = reachableSteps.firstIndex(where: { $0.id == id }), index != currentIndex else { return }
+        acceptNumbers(before: index)
         currentIndex = index
         reportStep()
     }
@@ -152,6 +162,7 @@ final class IntroModel {
             answers[step.id] = .permission(granted: granted)
             onEvent(.permissionAnswered(id: step.id, granted: granted))
         }
+        acceptNumbers(before: currentIndex + 1)
         if isLastStep {
             leave(.completed)
         } else {
@@ -181,6 +192,18 @@ final class IntroModel {
 
     func finishLeaving() {
         if phase == .leaving { phase = .done }
+    }
+
+    /// Moving on from an untouched slider accepts the value it shows. Skipping it does not.
+    private func acceptNumbers(before index: Int) {
+        guard index > currentIndex else { return }
+        for step in steps[currentIndex..<index] where answers[step.id] == nil {
+            if let value = number(for: step) { setNumber(value, for: step) }
+        }
+    }
+
+    func setNumber(_ value: Double, for step: IntroStep) {
+        setAnswer(.text(value == value.rounded() ? String(Int(value)) : String(value)), for: step)
     }
 
     private func leave(_ outcome: IntroResult.Outcome) {

@@ -27,6 +27,9 @@ public struct IntroResult: Sendable, Equatable {
         if case .text(let text) = answers[stepID] { text } else { nil }
     }
 
+    /// The answer to a number step. Also reads any text answer that is a plain number.
+    public func number(_ stepID: String) -> Double? { text(stepID).flatMap(Double.init) }
+
     /// `nil` if the permission was never requested.
     public func isGranted(_ stepID: String) -> Bool? {
         if case .permission(let granted) = answers[stepID] { granted } else { nil }

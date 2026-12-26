@@ -71,9 +71,14 @@ struct IntroOverlay: View {
         }
     }
 
-    /// Off for custom steps: on iOS 18 this gesture takes touches away from sliders and other native controls.
+    /// Off where there may be a slider: on iOS 18 this gesture takes touches away from native controls.
     private var respondsToTouch: Bool {
-        if model.phase == .steps, case .custom = model.currentStep?.kind { return false }
+        if model.phase == .steps {
+            switch model.currentStep?.kind {
+            case .custom, .number: return false
+            default: break
+            }
+        }
         return configuration.theme.particles.respondsToTouch
     }
 
@@ -111,15 +116,23 @@ struct IntroOverlay: View {
 
     private func loadSteps() async {
         for step in model.steps {
-            if let artwork = step.artwork { await library.load(artwork, step.detail) }
+            if let artwork = model.artwork(for: step) { await library.load(artwork, step.detail) }
         }
     }
 
-    /// Option symbols are sampled ahead of time, so the stage reacts to a tap at once.
+    /// Shapes that answers can bring up are sampled ahead of time, so the stage reacts at once.
     private func loadOptions() async {
         for step in model.steps {
-            guard case .choice(let options, _, _) = step.kind else { continue }
-            for symbol in options.compactMap(\.symbol) { await library.load(.symbol(symbol), step.detail) }
+            switch step.kind {
+            case .choice(let options, _, _):
+                for symbol in options.compactMap(\.symbol) { await library.load(.symbol(symbol), step.detail) }
+            case .number(let range, let stride, _, let label):
+                let values = Array(Swift.stride(from: range.lowerBound, through: range.upperBound, by: stride))
+                // Longer sliders are sampled as they move.
+                guard values.count <= 31 else { continue }
+                for value in values { await library.load(.text(label(value)), step.detail, scale: 2) }
+            default: break
+            }
         }
     }
 

@@ -25,7 +25,7 @@ final class StageRenderer {
     private struct Replacement {
         var key: String?
         var current: ArtworkSample?
-        var previous: ArtworkSample?
+        var previous: [SIMD3<Float>]?
         var start: TimeInterval = -.infinity
     }
 
@@ -53,7 +53,8 @@ final class StageRenderer {
         let progress = position - Double(lower)
         let from = input.stops[lower], to = input.stops[upper]
 
-        update(input)
+        let screen = SIMD2(Float(size.width), Float(size.height))
+        update(input, screen: screen)
 
         // How much of each sharp image shows. Reduce Motion replaces particles with a cross-fade.
         let sharpFrom = sharpness(of: from, at: lower, distance: progress, input)
@@ -65,7 +66,6 @@ final class StageRenderer {
         let opacity = (from.opacity + (to.opacity - from.opacity) * progress) * (1 - max(sharpFrom, sharpTo)) * (1 - input.exit)
         guard opacity > 0.01 else { return }
 
-        let screen = SIMD2(Float(size.width), Float(size.height))
         let start = pose(lower, from, input, screen: screen)
         let end = pose(upper, to, input, screen: screen)
         let environment = context.environment
@@ -77,20 +77,27 @@ final class StageRenderer {
         let time = Float(input.time.truncatingRemainder(dividingBy: 3600))
         let exit = Float(input.exit)
         let sizeFactor = Float(style.size)
-        let isHalftone = style.arrangement == .halftone
 
         for particle in field.particles {
-            var (position, radius, direction, flight) = field.travel(particle, from: start, to: end, progress: Float(progress), screen: screen)
+            var (position, radius, direction, flight) = field.travel(
+                particle, from: start, to: end, progress: Float(progress), screen: screen, motion: style.motion
+            )
             radius *= sizeFactor
 
-            if isHalftone {
+            switch style.arrangement {
+            case .halftone:
                 radius *= 1 + 0.24 * sin((position.x + position.y) * 0.022 - time * 1.9)
-            } else {
+            case .mosaic:
+                // Pixels keep their place and shimmer instead.
+                radius *= 1 + 0.12 * sin(particle.phase + time * 2.2 * particle.speed)
+            case .scattered:
                 let sway = time * particle.speed
                 position += SIMD2(sin(sway + particle.phase), cos(sway * 0.8 + particle.phase)) * 1.4
             }
             if pressure > 0.01 {
-                position = ParticleField.repel(position, from: touch, strength: pressure, reach: 120)
+                (position, radius) = ParticleField.respond(
+                    position, radius: radius, to: touch, as: style.touch, strength: pressure, reach: 120, time: time
+                )
             }
             if exit > 0 {
                 let away = position - screen / 2
@@ -100,18 +107,37 @@ final class StageRenderer {
                 flight = max(flight, exit)
             }
 
+            let center = CGPoint(x: CGFloat(position.x), y: CGFloat(position.y))
+            let extent = CGFloat(radius)
             switch style.shape {
             case .dot:
-                paths[particle.colorIndex].addEllipse(in: CGRect(x: position.x, y: position.y, radius: radius))
+                paths[particle.colorIndex].addEllipse(in: CGRect(center: center, width: extent * 2, height: extent * 2))
             case .square:
-                paths[particle.colorIndex].addRect(CGRect(x: position.x, y: position.y, radius: radius * 0.9))
+                paths[particle.colorIndex].addRect(CGRect(center: center, width: extent * 1.8, height: extent * 1.8))
             case .streak:
                 paths[particle.colorIndex].addStreak(at: position, radius: radius, direction: direction, flight: flight)
+            case .ring:
+                paths[particle.colorIndex].addEllipse(in: CGRect(center: center, width: extent * 2, height: extent * 2))
+            case .diamond:
+                paths[particle.colorIndex].addStar(at: center, points: 2, outer: extent * 1.35, inner: extent * 0.95)
+            case .plus:
+                paths[particle.colorIndex].addPlus(at: center, reach: extent * 1.3, thickness: extent * 0.42)
+            case .spark:
+                paths[particle.colorIndex].addStar(at: center, points: 4, outer: extent * 1.9, inner: extent * 0.62)
+            case .bar:
+                let level = abs(sin(position.x * 0.041 + time * 2.6 + particle.phase * 0.22))
+                paths[particle.colorIndex].addRect(CGRect(center: center, width: extent * 1.1, height: extent * CGFloat(1.1 + 2.7 * level)))
             }
         }
 
         context.opacity = opacity
-        for (path, color) in zip(paths, colors) { context.fill(path, with: .color(color)) }
+        for (path, color) in zip(paths, colors) where !path.isEmpty {
+            if case .ring = style.shape {
+                context.stroke(path, with: .color(color), lineWidth: 1.5)
+            } else {
+                context.fill(path, with: .color(color))
+            }
+        }
     }
 
     // MARK: Pieces
@@ -155,7 +181,7 @@ final class StageRenderer {
         return min(max((input.time - replacement.start) / 0.9, 0), 1)
     }
 
-    private func update(_ input: Input) {
+    private func update(_ input: Input, screen: SIMD2<Float>) {
         let elapsed = Float(min(max(input.time - (lastTime ?? input.time), 0), 0.1))
         lastTime = input.time
 
@@ -167,16 +193,19 @@ final class StageRenderer {
 
         for (index, stop) in input.stops.enumerated() {
             // Keep the old shape until the new one has been sampled.
-            guard let artwork = stop.artwork, let sample = input.library[artwork, stop.detail] else {
-                if stop.artwork == nil, replacements[index]?.key != nil {
-                    replacements[index] = Replacement(previous: replacements[index]?.current, start: input.time)
-                }
-                continue
-            }
-            if replacements[index]?.key != artwork.key {
-                let previous = replacements[index]
-                replacements[index] = Replacement(key: artwork.key, current: sample, previous: previous?.current, start: input.time)
-            }
+            let sample = input.library[stop.artwork, stop.detail]
+            guard replacements[index]?.key != stop.artwork?.key, sample != nil || stop.artwork == nil else { continue }
+            // Set off from wherever each particle is, which may be halfway through the last change.
+            let pose = pose(index, stop, input, screen: screen)
+            replacements[index] = Replacement(
+                key: stop.artwork?.key,
+                current: sample,
+                previous: field.particles.map {
+                    let (position, radius) = field.rest($0, in: pose, screen: screen, motion: style.motion)
+                    return SIMD3(position.x, position.y, radius)
+                },
+                start: input.time
+            )
         }
     }
 }
@@ -197,9 +226,32 @@ private extension Path {
     }
 }
 
+private extension Path {
+    /// With two points this is a diamond.
+    mutating func addStar(at center: CGPoint, points: Int, outer: CGFloat, inner: CGFloat) {
+        let count = points * 2
+        addLines((0..<count).map { index in
+            let angle = CGFloat(index) / CGFloat(count) * 2 * .pi - .pi / 2
+            let radius = index % 2 == 0 ? outer : inner
+            return CGPoint(x: center.x + cos(angle) * radius, y: center.y + sin(angle) * radius)
+        })
+        closeSubpath()
+    }
+
+    mutating func addPlus(at center: CGPoint, reach: CGFloat, thickness: CGFloat) {
+        let (x, y, r, t) = (center.x, center.y, reach, thickness)
+        addLines([
+            CGPoint(x: x - t, y: y - r), CGPoint(x: x + t, y: y - r), CGPoint(x: x + t, y: y - t), CGPoint(x: x + r, y: y - t),
+            CGPoint(x: x + r, y: y + t), CGPoint(x: x + t, y: y + t), CGPoint(x: x + t, y: y + r), CGPoint(x: x - t, y: y + r),
+            CGPoint(x: x - t, y: y + t), CGPoint(x: x - r, y: y + t), CGPoint(x: x - r, y: y - t), CGPoint(x: x - t, y: y - t)
+        ])
+        closeSubpath()
+    }
+}
+
 private extension CGRect {
-    init(x: Float, y: Float, radius: Float) {
-        self.init(x: CGFloat(x - radius), y: CGFloat(y - radius), width: CGFloat(radius * 2), height: CGFloat(radius * 2))
+    init(center: CGPoint, width: CGFloat, height: CGFloat) {
+        self.init(x: center.x - width / 2, y: center.y - height / 2, width: width, height: height)
     }
 }
 

@@ -1,155 +1,110 @@
 import InteractiveIntro
 import SwiftUI
 
-/// Lists the example brands.
+/// Every preset, by App Store category, in any colors.
 struct GalleryView: View {
-    @State private var playing: Brand?
+    @State var look: Look
+    @State private var category: IntroCategory?
+    @State private var playing: Playing?
+
+    private struct Playing: Identifiable {
+        let preset: IntroPreset
+        var usesFootage = false
+        var id: String { preset.id }
+    }
+
+    private var presets: [IntroPreset] { category.map(IntroPreset.presets) ?? IntroPreset.all }
+    private let palette = IntroTheme.studio.palette
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                Text("One module, four apps")
-                    .font(.largeTitle.weight(.bold))
-                    .accessibilityAddTraits(.isHeader)
-                Text("Each is a single configuration. Tap one to play it from the start.")
-                    .foregroundStyle(IntroTheme.studio.palette.secondaryInk)
-                    .padding(.bottom, 10)
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 14)], spacing: 14) {
-                    ForEach(Brand.all) { brand in
-                        Button { playing = brand } label: { BrandTile(brand: brand) }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("brand.\(brand.id)")
-                    }
+            VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("A first impression for every kind of app")
+                        .font(.largeTitle.weight(.bold))
+                        .accessibilityAddTraits(.isHeader)
+                    Text("Pick a category, try your colors, then tap to play.")
+                        .foregroundStyle(palette.secondaryInk)
                 }
+                .padding(.horizontal, 20)
+                categories
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 158), spacing: 12)], spacing: 12) {
+                    ForEach(presets) { preset in tile(preset) }
+                }
+                .padding(.horizontal, 16)
             }
-            .padding(20)
+            .padding(.vertical, 20)
         }
-        .foregroundStyle(IntroTheme.studio.palette.ink)
-        .background(IntroTheme.studio.palette.background)
+        .foregroundStyle(palette.ink)
+        .background(palette.background)
+        .safeAreaInset(edge: .bottom) { LookBar(look: $look) }
         .environment(\.colorScheme, .light)
-        .fullScreenCover(item: $playing) { brand in
-            BrandPlayer(brand: brand) { playing = nil }
+        .fullScreenCover(item: $playing) { item in
+            PresetPlayer(preset: item.preset, colors: look.colors, usesFootage: item.usesFootage) { playing = nil }
         }
+    }
+
+    private var categories: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                chip("All", nil)
+                ForEach(IntroCategory.allCases) { chip($0.rawValue, $0) }
+            }
+            .padding(.horizontal, 20)
+        }
+        .scrollIndicators(.hidden)
+    }
+
+    private func chip(_ name: String, _ value: IntroCategory?) -> some View {
+        let isSelected = category == value
+        return Button {
+            withAnimation(.smooth(duration: 0.35)) { category = value }
+        } label: {
+            Text(name)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(isSelected ? palette.background : palette.ink)
+                .padding(.horizontal, 15)
+                .frame(minHeight: 44)
+                .background(isSelected ? palette.ink : palette.surface, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier("category.\(name)")
+    }
+
+    private func tile(_ preset: IntroPreset) -> some View {
+        Button { playing = Playing(preset: preset) } label: { PresetTile(preset: preset, colors: look.colors) }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("preset.\(preset.id)")
+            .contextMenu {
+                Button("Copy Swift code", systemImage: "doc.on.doc") { UIPasteboard.general.string = preset.code(colors: look.colors) }
+                if preset.id == IntroPreset.shortVideo.id {
+                    Button("Play with sample videos", systemImage: "film") { playing = Playing(preset: preset, usesFootage: true) }
+                }
+            }
     }
 }
 
-private struct BrandTile: View {
-    let brand: Brand
+private struct PresetTile: View {
+    let preset: IntroPreset
+    let colors: IntroColors?
 
     var body: some View {
-        let theme = brand.configuration.theme
-        HStack(alignment: .bottom) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(brand.name).font(theme.typography.wordmark).foregroundStyle(theme.palette.ink)
-                Text(brand.summary).font(theme.typography.caption).foregroundStyle(theme.palette.secondaryInk)
-            }
-            .layoutPriority(1)
-            Spacer(minLength: 0)
-            IntroArtworkView(brand.artwork, theme: theme, isSmall: true).frame(width: 118, height: 118).frame(maxHeight: .infinity)
+        let theme = IntroConfiguration.preset(preset, name: "", colors: colors).theme
+        VStack(alignment: .leading, spacing: 3) {
+            IntroArtworkView(preset.artwork, theme: theme, isSmall: true)
+                .frame(maxWidth: .infinity)
+                .frame(height: 118)
+                .padding(.bottom, 14)
+            Text(preset.name).font(theme.typography.button.weight(.bold)).foregroundStyle(theme.palette.ink)
+            Text(preset.summary)
+                .font(.caption)
+                .foregroundStyle(theme.palette.secondaryInk)
+                .lineLimit(2, reservesSpace: true)
+                .multilineTextAlignment(.leading)
         }
-        .padding(20)
-        .frame(minHeight: 158)
+        .padding(16)
         .background(theme.palette.background, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-    }
-}
-
-/// Plays one brand, then shows what the flow handed back.
-struct BrandPlayer: View {
-    let brand: Brand
-    var close: (() -> Void)?
-
-    @State private var run = 0
-    @State private var result: IntroResult?
-    @State private var events: [String] = []
-
-    var body: some View {
-        IntroFlow(brand.configuration, onEvent: { events.append($0.summary) }, onFinish: { result = $0 }) {
-            ResultView(brand: brand, result: result, events: events, close: close) {
-                events = []
-                result = nil
-                run += 1
-            }
-        }
-        .id(run)
-    }
-}
-
-private struct ResultView: View {
-    let brand: Brand
-    let result: IntroResult?
-    let events: [String]
-    let close: (() -> Void)?
-    let replay: () -> Void
-
-    var body: some View {
-        let theme = brand.configuration.theme
-        ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
-                Text("Your app starts here")
-                    .font(theme.typography.title)
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityIdentifier("result.title")
-                section("Outcome", [result?.outcome == .skipped ? "Skipped" : "Completed"])
-                if let answers = result?.answers, !answers.isEmpty {
-                    section("Answers", answers.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value.summary)" })
-                }
-                section("Events", events)
-            }
-            .frame(maxWidth: 560, alignment: .leading)
-            .padding(28)
-            .frame(maxWidth: .infinity)
-        }
-        .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 6) {
-                Button(action: replay) { Text("Replay").frame(maxWidth: .infinity) }
-                    .buttonStyle(IntroButtonStyle(theme: theme))
-                    .accessibilityIdentifier("result.replay")
-                if let close {
-                    Button("Back to gallery", action: close)
-                        .font(theme.typography.caption.weight(.semibold))
-                        .frame(minHeight: 44)
-                        .accessibilityIdentifier("result.close")
-                }
-            }
-            .frame(maxWidth: 504)
-            .padding(.horizontal, 28)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity)
-            .background(theme.palette.background)
-        }
-        .foregroundStyle(theme.palette.ink)
-        .background(theme.palette.background)
-        .preferredColorScheme(theme.colorScheme)
-    }
-
-    private func section(_ title: LocalizedStringKey, _ lines: [String]) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(brand.configuration.theme.typography.button)
-            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                Text(verbatim: line).font(.callout.monospaced()).foregroundStyle(brand.configuration.theme.palette.secondaryInk)
-            }
-        }
-    }
-}
-
-private extension IntroAnswer {
-    var summary: String {
-        switch self {
-        case .choice(let ids): ids.sorted().joined(separator: ", ")
-        case .text(let text): text
-        case .permission(let granted): granted ? "granted" : "denied"
-        }
-    }
-}
-
-private extension IntroEvent {
-    var summary: String {
-        switch self {
-        case .splashShown: "splash shown"
-        case .stepViewed(let id, let index): "viewed \(index) \(id)"
-        case .permissionAnswered(let id, let granted): "\(id) \(granted ? "granted" : "denied")"
-        case .skipped(let id): "skipped at \(id)"
-        case .finished: "finished"
-        }
+        .contentShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
     }
 }

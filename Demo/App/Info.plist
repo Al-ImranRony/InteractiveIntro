@@ -20,6 +20,12 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>NSCameraUsageDescription</key>
+	<string>The camera preset asks for this to show how a permission step works. Nothing is recorded.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>The map and weather presets ask for this to show how a permission step works. Nothing is stored.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>The photo presets ask for this to show how a permission step works. Nothing is read.</string>
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>

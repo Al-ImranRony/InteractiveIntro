@@ -54,7 +54,7 @@ public struct IntroTheme: Sendable {
     }
 }
 
-public struct IntroPalette: Sendable {
+public struct IntroPalette: Sendable, Equatable {
     public var background: Color
     /// Fill for option rows and text fields.
     public var surface: Color
@@ -67,23 +67,53 @@ public struct IntroPalette: Sendable {
     /// One to three particle colors, most common first. Empty uses `ink` and `accent`.
     public var particles: [Color]
 
+    /// Give the colors you have. The rest are chosen to be readable on them, and with none given you get
+    /// a light blue-on-gray palette. Colors you give are never changed.
+    ///
+    /// To turn an app's one or two brand colors into a whole look, see ``IntroColors``.
     public init(
-        background: Color = Color(red: 0.96, green: 0.965, blue: 0.975),
-        surface: Color = .white,
-        ink: Color = Color(red: 0.07, green: 0.09, blue: 0.15),
-        secondaryInk: Color = Color(red: 0.33, green: 0.36, blue: 0.43),
-        accent: Color = Color(red: 0.13, green: 0.29, blue: 0.87),
-        onAccent: Color = .white,
+        background: Color? = nil,
+        surface: Color? = nil,
+        ink: Color? = nil,
+        secondaryInk: Color? = nil,
+        accent: Color? = nil,
+        onAccent: Color? = nil,
         particles: [Color] = []
     ) {
-        self.background = background
-        self.surface = surface
-        self.ink = ink
-        self.secondaryInk = secondaryInk
-        self.accent = accent
-        self.onAccent = onAccent
+        let standard = Self.standard
+        let ground = background ?? standard.background
+        let groundTone = Tone(ground)
+
+        let text = ink ?? {
+            guard background != nil else { return standard.ink }
+            return Contrast.ink(on: groundTone, hue: groundTone).color
+        }()
+        let row = surface ?? {
+            guard background != nil || ink != nil else { return standard.surface }
+            return Contrast.surface(on: groundTone, ink: Tone(text)).color
+        }()
+        let button = accent ?? {
+            let fits = Tone(standard.accent).contrast(with: groundTone) >= Contrast.control
+            return fits ? standard.accent : text
+        }()
+
+        self.background = ground
+        self.surface = row
+        self.ink = text
+        self.secondaryInk = secondaryInk ?? {
+            guard background != nil || ink != nil || surface != nil else { return standard.secondaryInk }
+            return Contrast.secondaryInk(from: Tone(text), on: [groundTone, Tone(row)]).color
+        }()
+        self.accent = button
+        self.onAccent = onAccent ?? Contrast.label(on: Tone(button)).color
         self.particles = particles
     }
+
+    private static let standard = (
+        background: Color(red: 0.96, green: 0.965, blue: 0.975), surface: Color.white,
+        ink: Color(red: 0.07, green: 0.09, blue: 0.15), secondaryInk: Color(red: 0.33, green: 0.36, blue: 0.43),
+        accent: Color(red: 0.13, green: 0.29, blue: 0.87)
+    )
 
     var particleColors: [Color] { particles.isEmpty ? [ink, accent] : Array(particles.prefix(3)) }
 }
@@ -123,6 +153,14 @@ public struct IntroParticles: Sendable {
         case square
         /// Short strokes that stretch in the direction they travel.
         case streak
+        /// Outlined circles. Fewer, larger particles suit them: around 600, at a size of 1.2 or more.
+        case ring
+        case diamond
+        case plus
+        /// Four-pointed stars.
+        case spark
+        /// Upright bars that rise and fall like an equalizer.
+        case bar
     }
 
     public enum Arrangement: Sendable {
@@ -130,6 +168,33 @@ public struct IntroParticles: Sendable {
         case scattered
         /// A halftone grid with a slow wave passing through it.
         case halftone
+        /// An even grid of same-sized particles. With squares it looks like pixels.
+        case mosaic
+    }
+
+    /// The way particles travel from one shape to the next.
+    public enum Motion: Sendable {
+        /// Gentle curves.
+        case arc
+        /// Everything turns around the middle, like stirred water.
+        case swirl
+        /// Apart, then back together.
+        case burst
+        /// Up and over, like steam.
+        case rise
+        /// Down, like rain.
+        case fall
+        /// Across, then up or down, as if along the lines of a grid.
+        case grid
+    }
+
+    /// What a finger does to the particles near it.
+    public enum Touch: Sendable {
+        case push
+        case pull
+        case swirl
+        /// Rings spread out from the finger.
+        case ripple
     }
 
     public var shape: Shape
@@ -140,8 +205,10 @@ public struct IntroParticles: Sendable {
     public var size: CGFloat
     /// Swaps particles for the sharp artwork whenever a step is at rest.
     public var resolvesToArtwork: Bool
-    /// Pushes particles away from a finger.
+    /// Whether particles react to a finger. `touch` decides how.
     public var respondsToTouch: Bool
+    public var motion: Motion
+    public var touch: Touch
 
     public init(
         shape: Shape = .dot,
@@ -149,7 +216,9 @@ public struct IntroParticles: Sendable {
         count: Int = 1400,
         size: CGFloat = 1,
         resolvesToArtwork: Bool = false,
-        respondsToTouch: Bool = true
+        respondsToTouch: Bool = true,
+        motion: Motion = .arc,
+        touch: Touch = .push
     ) {
         self.shape = shape
         self.arrangement = arrangement
@@ -157,15 +226,32 @@ public struct IntroParticles: Sendable {
         self.size = size
         self.resolvesToArtwork = resolvesToArtwork
         self.respondsToTouch = respondsToTouch
+        self.motion = motion
+        self.touch = touch
     }
 }
 
 /// What sits behind the particles.
-public enum IntroBackdrop: Sendable {
+///
+/// Text is drawn straight on top of every backdrop except `video` and `wall`, so choose colors close to
+/// the background. ``IntroConfiguration/recolored(with:)`` does that for you.
+public enum IntroBackdrop: Sendable, Equatable {
     /// The palette's background color.
     case plain
     /// Slow-moving fields of color over the background.
     case aurora([Color])
     /// A muted, looping video that fills the screen. `dimming` runs from 0 to 1.
     case video(URL, dimming: Double = 0.35)
+    /// Graph paper. Squares light up here and there.
+    case grid(Color)
+    /// The height lines of a map.
+    case contours(Color)
+    /// Lines that roll like a slow sea.
+    case waves(Color)
+    /// A sunburst that turns behind the artwork.
+    case rays(Color)
+    /// Large, soft circles that float upward.
+    case bubbles([Color])
+    /// A tilted wall of moving pictures, drawn from these colors. It fades out behind the text.
+    case wall([Color], dimming: Double = 0)
 }

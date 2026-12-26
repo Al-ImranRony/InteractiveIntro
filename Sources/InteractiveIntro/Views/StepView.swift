@@ -92,6 +92,9 @@ private struct StepBody: View {
             case .text(let placeholder, _, _):
                 AnswerField(model: model, step: step, placeholder: placeholder, theme: theme, palette: palette)
                     .padding(.top, 10)
+            case .number(let range, let stride, _, let label):
+                NumberSlider(model: model, step: step, range: range, stride: stride, label: label, theme: theme, palette: palette)
+                    .padding(.top, 10)
             case .page, .permission, .custom:
                 EmptyView()
             }
@@ -149,7 +152,7 @@ private struct OptionLabel: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(option.title).font(theme.typography.button)
                 if let detail = option.detail {
-                    Text(detail).font(theme.typography.caption).opacity(0.8)
+                    Text(detail).font(theme.typography.caption).foregroundStyle(isSelected ? palette.onAccent : palette.secondaryInk)
                 }
             }
             .multilineTextAlignment(.leading)
@@ -185,7 +188,7 @@ private struct AnswerField: View {
     @FocusState private var isFocused: Bool
 
     var body: some View {
-        TextField(text: $draft) { Text(placeholder).foregroundStyle(palette.secondaryInk.opacity(0.8)) }
+        TextField(text: $draft) { Text(placeholder).foregroundStyle(palette.secondaryInk) }
             .textFieldStyle(.plain)
             .font(theme.typography.button)
             .foregroundStyle(palette.ink)
@@ -202,6 +205,38 @@ private struct AnswerField: View {
             .onChange(of: model.currentIndex) { isFocused = false }
             .onSubmit { if model.canContinue { Task { await model.advance() } } }
             .accessibilityIdentifier("intro.field.\(step.id)")
+    }
+}
+
+/// The slider under a number. The number itself is drawn by the stage.
+private struct NumberSlider: View {
+    let model: IntroModel
+    let step: IntroStep
+    let range: ClosedRange<Double>
+    let stride: Double
+    let label: @Sendable (Double) -> String
+    let theme: IntroTheme
+    let palette: IntroPalette
+
+    var body: some View {
+        let value = Binding(
+            get: { model.number(for: step) ?? range.lowerBound },
+            set: { if $0 != model.number(for: step) { model.setNumber($0, for: step) } }
+        )
+        VStack(spacing: 6) {
+            Slider(value: value, in: range, step: stride) { step.title.map { Text($0) } }
+                .tint(palette.accent)
+                .accessibilityValue(Text(verbatim: label(value.wrappedValue)))
+                .accessibilityIdentifier("intro.slider.\(step.id)")
+            HStack {
+                Text(verbatim: label(range.lowerBound))
+                Spacer()
+                Text(verbatim: label(range.upperBound))
+            }
+            .font(theme.typography.caption.monospacedDigit())
+            .foregroundStyle(palette.secondaryInk)
+            .accessibilityHidden(true)
+        }
     }
 }
 

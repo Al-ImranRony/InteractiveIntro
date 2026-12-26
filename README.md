@@ -5,7 +5,7 @@
 <h1 align="center">InteractiveIntro</h1>
 
 <p align="center">
-  A splash, intro and onboarding for any iOS app, built only with SwiftUI.
+  A finished splash, intro and onboarding for any kind of iOS app, in your colors. Built only with SwiftUI.
 </p>
 
 <p align="center">
@@ -21,29 +21,48 @@
 
 One particle stage runs through the whole sequence. Dust gathers into your logo, the logo flows into
 the first page, every swipe reshapes it under the finger, and at the end it scatters to reveal your
-app. You describe the flow in one value. There is no video, Lottie file or custom animation to make.
+app. Pick a preset or describe the flow yourself. There is no video, Lottie file or custom animation
+to make.
 
-- **Five kinds of step:** pages, choices, text questions, permissions and your own views.
+- **Ready flows for all 27 App Store categories:** each with its own colors, type, motion and wording.
+- **Your colors:** give one or two, and any flow is repainted around them with readable text.
+- **Six kinds of step:** pages, choices, text questions, numbers, permissions and your own views.
 - **It reacts to answers:** pick "Feel calmer" and the particles become a leaf. Type a name and they
   become its first letter.
 - **Ready for production:** shows once, waits for launch work, reports analytics events and hands the
   answers back to your app.
 - **Accessible:** Reduce Motion, Dynamic Type, VoiceOver and right-to-left are built in.
 
-[Install](#install) · [Quick start](#quick-start) · [Steps](#steps) · [Theme](#theme) ·
+[Install](#install) · [Quick start](#quick-start) · [Presets](#presets) · [Your colors](#your-colors) ·
+[Your own flow](#your-own-flow) · [Steps](#steps) · [Theme](#theme) ·
 [Launch work](#launch-work) · [Answers and analytics](#answers-and-analytics) ·
 [Accessibility](#accessibility-and-languages) · [Demo](#demo)
 
-## One module, four apps
+## A flow for every kind of app
 
 <p>
-  <img src="docs/media/tide.png" width="24%" alt="Tide: a wind symbol made of fine grains on a deep teal background">
-  <img src="docs/media/marginalia.png" width="24%" alt="Marginalia: quotation marks as halftone dots on yellow, with serif type">
-  <img src="docs/media/pace.png" width="24%" alt="Pace: a runner drawn with white streaks on cobalt blue">
-  <img src="docs/media/reel.png" width="24%" alt="Reel: a looping video behind bold white text">
+  <img src="docs/media/presets/short-video.jpg" width="24%" alt="Short video: a tilted wall of moving clips behind bold white text">
+  <img src="docs/media/presets/invoicing.jpg" width="24%" alt="Invoicing: a document drawn in square grains on ledger paper">
+  <img src="docs/media/presets/arcade.jpg" width="24%" alt="Arcade: a game controller made of pixels in front of a purple sunburst">
+  <img src="docs/media/presets/magazine.jpg" width="24%" alt="Magazine: an oversized halftone ampersand on blush paper">
+</p>
+<p>
+  <img src="docs/media/presets/budgeting.jpg" width="24%" alt="Budgeting: a pie chart made of coin rings on deep green">
+  <img src="docs/media/presets/music.jpg" width="24%" alt="Music: headphones made of equalizer bars">
+  <img src="docs/media/presets/weather.jpg" width="24%" alt="Weather: a rain cloud drawn with streaks on night blue">
+  <img src="docs/media/presets/storytime.jpg" width="24%" alt="Storytime: a teddy bear made of big grains among floating bubbles">
 </p>
 
-These four apps are the same views with different configurations.
+The same flows in one app's colors, here orange on black, with nothing else changed:
+
+<p>
+  <img src="docs/media/presets/short-video-orange-black.jpg" width="24%" alt="Short video in orange on black">
+  <img src="docs/media/presets/invoicing-orange-black.jpg" width="24%" alt="Invoicing in orange on black">
+  <img src="docs/media/presets/budgeting-orange-black.jpg" width="24%" alt="Budgeting in orange on black">
+  <img src="docs/media/presets/magazine-orange-black.jpg" width="24%" alt="Magazine in orange on black">
+</p>
+
+There are 29 presets, [all shown here](docs/media/presets/all.jpg). Every picture on this page is a SwiftUI view.
 
 ## Requirements
 
@@ -67,11 +86,97 @@ import SwiftUI
 struct MyApp: App {
     var body: some Scene {
         WindowGroup {
-            HomeView().introFlow(.myApp)
+            HomeView().introFlow(.preset(.invoicing, name: "My App", logo: .image("Logo")))
         }
     }
 }
+```
 
+The steps show once. Later launches play only the splash. Raise `version` to show the steps again,
+for example for a "What's new".
+
+## Presets
+
+| Category | Presets, closest fit first |
+|---|---|
+| Books | `.reading`, `.storytime` |
+| Business | `.invoicing`, `.tasks` |
+| Developer Tools | `.developerTools` |
+| Education | `.learning`, `.reference`, `.storytime` |
+| Entertainment | `.streaming`, `.music`, `.shortVideo` |
+| Finance | `.budgeting`, `.invoicing` |
+| Food & Drink | `.recipes` |
+| Games | `.arcade` |
+| Graphics & Design | `.drawing`, `.photoEditing` |
+| Health & Fitness | `.sleep`, `.running`, `.healthRecords` |
+| Kids | `.storytime` |
+| Lifestyle | `.home`, `.sleep`, `.magazine`, `.community` |
+| Magazines & Newspapers | `.magazine`, `.news` |
+| Medical | `.healthRecords` |
+| Music | `.music` |
+| Navigation | `.navigation` |
+| News | `.news`, `.liveScores` |
+| Photo & Video | `.shortVideo`, `.photoEditing` |
+| Productivity | `.tasks`, `.toolkit` |
+| Reference | `.reference`, `.reading` |
+| Safari Extensions | `.safariExtension` |
+| Shopping | `.shopping` |
+| Social Networking | `.community`, `.shortVideo` |
+| Sports | `.liveScores`, `.running` |
+| Travel | `.trips`, `.navigation` |
+| Utilities | `.toolkit`, `.safariExtension` |
+| Weather | `.weather` |
+
+`IntroPreset.all` lists them, and `IntroPreset.presets(in: .finance)` finds those for a category. Run the
+[demo](#demo) to play them all.
+
+A preset is an ordinary configuration, so everything in it can be changed:
+
+```swift
+let flow = IntroConfiguration.preset(
+    .shortVideo,
+    name: "My App",
+    logo: .image("Logo"),
+    colors: IntroColors(accent: .orange, background: .black),
+    footage: [firstClip, secondClip],                   // your videos, behind the pages
+    permission: { await AVCaptureDevice.requestAccess(for: .video) }
+)
+.editing("watch") { $0.title = "Your own headline" }
+.removing("handle")
+.inserting(.custom("sign-in") { SignInView(context: $0) }, after: "topics")
+```
+
+- **Read the wording before you ship.** It describes a typical app of its kind, and yours has to do what
+  it says. This matters most for money and health.
+- **Permission steps are opt-in.** Each preset knows which one suits it (`preset.permission`), and shows
+  that step only if you pass the request. You also add the usage description to your Info.plist.
+- **`storytime` asks for no names and no permissions.** Apps in the Kids category have further
+  [rules](https://developer.apple.com/app-store/review/guidelines/#kids-category) to follow.
+
+## Your colors
+
+```swift
+let ours = IntroColors(accent: .orange, background: .black)
+
+HomeView().introFlow(.preset(.budgeting, name: "My App", colors: ours))
+HomeView().introFlow(myOwnFlow.recolored(with: ours))      // works on any configuration
+```
+
+Your colors are never altered. Text, option rows, buttons, particles and backdrops are chosen around them:
+
+- Text always reaches a contrast of 4.5:1, on the background, on rows, on buttons and on backdrops.
+- If the accent is too close to the background to carry a button, such as yellow on white, the button takes
+  the text color and your accent becomes its lettering.
+- Leave out `background` and a dark flow stays dark, a light one stays light, and one that fills the screen
+  with color fills it with yours.
+- Steps with colors of their own keep their change of mood. Add `secondary` to choose it.
+- The status bar follows. Videos and full-color artwork keep their own colors.
+
+If your colors change with dark mode, pass the current `colorScheme` to `IntroColors`.
+
+## Your own flow
+
+```swift
 extension IntroConfiguration {
     static let myApp = IntroConfiguration(
         id: "welcome",
@@ -87,9 +192,6 @@ extension IntroConfiguration {
     )
 }
 ```
-
-The steps show once. Later launches play only the splash. Raise `version` to show the steps again,
-for example for a "What's new".
 
 ## Artwork
 
@@ -109,6 +211,7 @@ Anything can become particles:
 | `.page` | Artwork, headline, message. |
 | `.choice` | Single or multiple selection, as a list or grid. The stage takes the shape of the selected option. |
 | `.text` | One line of text with your own validation. The stage turns into the first letter typed. |
+| `.number` | A slider. The stage is the number, and changes shape as it moves. |
 | `.permission` | Explains a permission, then runs your request. |
 | `.custom` | Your own view, such as sign-in or a paywall. |
 
@@ -117,7 +220,7 @@ Any step can be adjusted:
 ```swift
 .page("heart", artwork: .symbol("heart.fill"), title: "Train by feel")
     .palette(pink, colorScheme: .light)   // recolor the whole flow for this step
-    .backdrop(.video(url))                // or .plain, .aurora([...])
+    .backdrop(.video(url))                // or .plain, .aurora([...]), .waves(blue)…
     .placement(.compact)                  // .hero, .compact, .dispersed
     .buttonLabel("Let's go")
 ```
@@ -152,6 +255,8 @@ buttons the same look. Pass `showsControls: false` to hide the module's button.
 
 ## Theme
 
+Give a palette the colors you have. The rest are chosen to be readable on them.
+
 ```swift
 IntroTheme(
     palette: IntroPalette(background: .yellow, ink: .black, accent: .black, onAccent: .yellow),
@@ -167,9 +272,11 @@ IntroTheme(
 
 | Option | Values |
 |---|---|
-| `particles.shape` | `.dot`, `.square`, `.streak` |
-| `particles.arrangement` | `.scattered`, `.halftone` |
-| `backdrop` | `.plain`, `.aurora([Color])`, `.video(URL, dimming:)` |
+| `particles.shape` | `.dot`, `.square`, `.streak`, `.ring`, `.diamond`, `.plus`, `.spark`, `.bar` |
+| `particles.arrangement` | `.scattered`, `.halftone`, `.mosaic` |
+| `particles.motion` | `.arc`, `.swirl`, `.burst`, `.rise`, `.fall`, `.grid` |
+| `particles.touch` | `.push`, `.pull`, `.swirl`, `.ripple` |
+| `backdrop` | `.plain`, `.aurora([Color])`, `.grid(Color)`, `.contours(Color)`, `.waves(Color)`, `.rays(Color)`, `.bubbles([Color])`, `.wall([Color], dimming:)`, `.video(URL, dimming:)` |
 | `progress` | `.dots`, `.bar`, `.counter`, `.none` |
 | `controlShape` | `.capsule`, `.rounded(radius)`, `.rectangle` |
 | `splash.titleReveal` | `.sweep`, `.typewriter`, `.fade` |
@@ -198,6 +305,7 @@ HomeView().introFlow(.myApp) { event in
 } onFinish: { result in
     profile.goals = result.choices("goal")
     profile.name = result.text("name")
+    profile.days = result.number("days")
 }
 ```
 
@@ -221,8 +329,11 @@ For a "Replay intro" button, present `IntroFlow` with `persistence: .none`, or c
 ## Demo
 
 Open `Demo/InteractiveIntroDemo.xcodeproj` and run it. On a device, choose your team under
-**Signing & Capabilities** first. The four brands are in
-[`Demo/App/Brand.swift`](Demo/App/Brand.swift). The videos in the Reel example come from the first
+**Signing & Capabilities** first. Filter the gallery by category, pick a pair of colors or two of your
+own, and tap a flow to play it. When it ends, you can copy the Swift code for what you just saw.
+
+[`Demo/App/SystemPrompt.swift`](Demo/App/SystemPrompt.swift) shows the request behind each kind of
+permission step. Hold the short video tile to play it over real footage. Those videos come from the first
 version of this project and are for the demo only. They are not part of the package.
 
 The project file is generated by [XcodeGen](https://github.com/yonaskolb/XcodeGen) from
@@ -234,8 +345,9 @@ The project file is generated by [XcodeGen](https://github.com/yonaskolb/XcodeGe
 swift test
 ```
 
-runs the logic, sampling and layout tests on a Mac, with no simulator. The demo project's UI tests
-play every brand from start to finish.
+runs the logic, color, sampling and layout tests on a Mac, with no simulator. They check the contrast of
+every step of every preset, in its own colors and in hundreds of others. The demo project's UI tests play
+every preset from start to finish.
 
 ## License
 

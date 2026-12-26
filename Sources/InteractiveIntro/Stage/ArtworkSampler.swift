@@ -40,6 +40,12 @@ enum ArtworkSampler {
             points = cells.map(\.position)
             radii = cells.map { spacing * 0.47 * $0.coverage.squareRoot() }
 
+        case .mosaic:
+            let spacing = fittingSpacing(grid, count: count, threshold: 0.42, staggered: false)
+            let cells = grid.cells(spacing: spacing, threshold: 0.42, staggered: false)
+            points = cells.map(\.position)
+            radii = cells.map { _ in spacing * 0.44 }
+
         case .scattered:
             // Particles along the outline keep thin or detailed artwork readable.
             var random = SeededRandom(seed: 7)

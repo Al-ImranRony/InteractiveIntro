@@ -5,11 +5,13 @@ import SwiftUI
 struct DemoApp: App {
     var body: some Scene {
         WindowGroup {
-            // `-brand tide` opens one flow directly, for tests and recordings.
-            if let id = UserDefaults.standard.string(forKey: "brand"), let brand = Brand.all.first(where: { $0.id == id }) {
-                BrandPlayer(brand: brand)
+            // For tests and recordings: `-preset sleep` opens one flow, and `-colors orange-black` recolors it.
+            let arguments = UserDefaults.standard
+            let look = Look.all.first { $0.id == arguments.string(forKey: "colors") } ?? .original
+            if let id = arguments.string(forKey: "preset"), let preset = IntroPreset.all.first(where: { $0.id == id }) {
+                PresetPlayer(preset: preset, colors: look.colors, usesFootage: arguments.bool(forKey: "footage"))
             } else {
-                GalleryView().introFlow(.demo)
+                GalleryView(look: look).introFlow(.demo)
             }
         }
     }

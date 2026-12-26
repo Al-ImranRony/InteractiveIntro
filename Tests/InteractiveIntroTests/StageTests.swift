@@ -20,7 +20,7 @@ struct StageTests {
         return context.makeImage()!
     }
 
-    @Test(arguments: [IntroParticles.Arrangement.scattered, .halftone])
+    @Test(arguments: [IntroParticles.Arrangement.scattered, .halftone, .mosaic])
     func samplingFillsTheShape(arrangement: IntroParticles.Arrangement) throws {
         let sample = try #require(ArtworkSampler.sample(circle(), count: 1000, arrangement: arrangement, prefersMask: true))
         #expect(sample.points.count <= 1000)
@@ -59,15 +59,16 @@ struct StageTests {
         #expect(library[.symbol("this.symbol.does.not.exist"), .full] == nil)
     }
 
-    @Test func travelStartsAndEndsExactlyOnTheShapes() throws {
+    @Test(arguments: [IntroParticles.Motion.arc, .swirl, .burst, .rise, .fall, .grid])
+    func travelStartsAndEndsExactlyOnTheShapes(motion: IntroParticles.Motion) throws {
         let sample = try #require(ArtworkSampler.sample(circle(), count: 400, arrangement: .scattered, prefersMask: true))
         let field = ParticleField(count: 400, colorCount: 2)
         let screen = SIMD2<Float>(390, 844)
         let cloud = ParticleField.Pose(sample: nil, center: screen / 2, scale: 1)
         let shape = ParticleField.Pose(sample: sample, center: SIMD2(200, 300), scale: 200)
         for particle in field.particles {
-            let start = field.travel(particle, from: cloud, to: shape, progress: 0, screen: screen).position
-            let end = field.travel(particle, from: cloud, to: shape, progress: 1, screen: screen).position
+            let start = field.travel(particle, from: cloud, to: shape, progress: 0, screen: screen, motion: motion).position
+            let end = field.travel(particle, from: cloud, to: shape, progress: 1, screen: screen, motion: motion).position
             let gapStart = start - field.rest(particle, in: cloud, screen: screen).position
             let gapEnd = end - field.rest(particle, in: shape, screen: screen).position
             #expect((gapStart * gapStart).sum() < 0.01)
@@ -80,6 +81,61 @@ struct StageTests {
         #expect(ParticleField.repel(SIMD2(110, 100), from: touch, strength: 1, reach: 100).x > 110)
         #expect(ParticleField.repel(SIMD2(300, 100), from: touch, strength: 1, reach: 100) == SIMD2(300, 100))
         #expect(ParticleField.repel(touch, from: touch, strength: 1, reach: 100) == touch)
+    }
+
+    /// A finger can hold a transition anywhere, so nothing may leap from one frame to the next.
+    @Test(arguments: [IntroParticles.Motion.arc, .swirl, .burst, .rise, .fall, .grid])
+    func travelIsContinuous(motion: IntroParticles.Motion) throws {
+        let sample = try #require(ArtworkSampler.sample(circle(), count: 200, arrangement: .scattered, prefersMask: true))
+        let field = ParticleField(count: 200, colorCount: 2)
+        let screen = SIMD2<Float>(390, 844)
+        let cloud = ParticleField.Pose(sample: nil, center: screen / 2, scale: 1)
+        let shape = ParticleField.Pose(sample: sample, center: SIMD2(200, 300), scale: 200)
+        for particle in field.particles {
+            var last = field.travel(particle, from: cloud, to: shape, progress: 0, screen: screen, motion: motion).position
+            for frame in 1...200 {
+                let next = field.travel(particle, from: cloud, to: shape, progress: Float(frame) / 200, screen: screen, motion: motion).position
+                let step = next - last
+                #expect((step * step).sum().squareRoot() < 45)
+                last = next
+            }
+        }
+    }
+
+    /// Tapping a second option while the first shape is still forming must not make anything jump.
+    @Test func anInterruptedShapeStartsFromWhereItIs() throws {
+        let sample = try #require(ArtworkSampler.sample(circle(), count: 200, arrangement: .scattered, prefersMask: true))
+        let field = ParticleField(count: 200, colorCount: 2)
+        let screen = SIMD2<Float>(390, 844)
+        let halfway = (0..<200).map { SIMD3<Float>(Float($0), 40, 2) }
+        var pose = ParticleField.Pose(sample: sample, previous: halfway, replacement: 0, center: SIMD2(200, 300), scale: 200)
+        for particle in field.particles {
+            let start = field.rest(particle, in: pose, screen: screen, motion: .swirl)
+            #expect(SIMD3(start.position.x, start.position.y, start.radius) == halfway[particle.index])
+        }
+        pose.replacement = 1
+        let settled = ParticleField.Pose(sample: sample, center: SIMD2(200, 300), scale: 200)
+        for particle in field.particles {
+            #expect(field.rest(particle, in: pose, screen: screen, motion: .swirl) == field.rest(particle, in: settled, screen: screen))
+        }
+    }
+
+    @Test(arguments: [IntroParticles.Touch.push, .pull, .swirl, .ripple])
+    func touchLeavesDistantParticlesAlone(response: IntroParticles.Touch) {
+        let far = ParticleField.respond(SIMD2(300, 100), radius: 2, to: SIMD2(100, 100), as: response, strength: 1, reach: 100, time: 0.3)
+        #expect(far.position == SIMD2(300, 100) && far.radius == 2)
+        let near = ParticleField.respond(SIMD2(130, 100), radius: 2, to: SIMD2(100, 100), as: response, strength: 1, reach: 100, time: 0.3)
+        #expect(near.position != SIMD2(130, 100))
+    }
+
+    @Test func repeatedBackdropsAreDrawnOnce() {
+        func item(_ backdrop: IntroBackdrop) -> BackdropLayers.Item { .init(color: .black, backdrop: backdrop) }
+        let runs = BackdropLayers.runs(of: [item(.plain), item(.plain), item(.grid(.red)), item(.grid(.red)), item(.plain)])
+        #expect(runs.map(\.stops) == [0...1, 2...3, 4...4])
+        #expect(BackdropLayers.visible(runs, at: 0.5).map(\.id) == [0])
+        #expect(BackdropLayers.visible(runs, at: 1.5).map(\.id) == [0, 2])
+        #expect(BackdropLayers.visible(runs, at: 2.5).map(\.id) == [2])
+        #expect(BackdropLayers.visible(runs, at: 4).map(\.id) == [4])
     }
 
     // MARK: Layout

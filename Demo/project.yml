@@ -9,7 +9,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "2.0.0"
+    MARKETING_VERSION: "2.1.0"
     CURRENT_PROJECT_VERSION: 1
     TARGETED_DEVICE_FAMILY: "1,2"
     CODE_SIGN_STYLE: Automatic
@@ -34,6 +34,10 @@ targets:
         CFBundleDisplayName: Interactive Intro
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # For the presets' permission steps.
+        NSCameraUsageDescription: The camera preset asks for this to show how a permission step works. Nothing is recorded.
+        NSPhotoLibraryUsageDescription: The photo presets ask for this to show how a permission step works. Nothing is read.
+        NSLocationWhenInUseUsageDescription: The map and weather presets ask for this to show how a permission step works. Nothing is stored.
         # Matches the splash background, so the system's launch screen hands over without a flash.
         UILaunchScreen:
           UIColorName: LaunchBackground
@@ -45,6 +49,7 @@ targets:
     sources: [UITests]
     dependencies:
       - target: InteractiveIntroDemo
+      - package: InteractiveIntro
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.test.InteractiveIntro.UITests

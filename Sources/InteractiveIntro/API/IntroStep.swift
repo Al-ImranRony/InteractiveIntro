@@ -16,21 +16,30 @@ public struct IntroStep: Identifiable, Sendable {
         case page
         case choice(options: [IntroOption], selection: IntroSelection, layout: IntroOptionLayout)
         case text(placeholder: LocalizedStringResource, morphsToInitial: Bool, isValid: @Sendable (String) -> Bool)
+        case number(range: ClosedRange<Double>, step: Double, initial: Double, label: @Sendable (Double) -> String)
         case permission(request: @MainActor @Sendable () async -> Bool)
         case custom(showsControls: Bool, content: @MainActor @Sendable (IntroStepContext) -> AnyView)
     }
 
     public let id: String
-    let kind: Kind
-    var title: LocalizedStringResource?
-    var message: LocalizedStringResource?
-    var artwork: IntroArtwork?
-    var placement: Placement
-    var isRequired: Bool
-    var buttonLabel: LocalizedStringResource?
-    var palette: IntroPalette?
-    var colorScheme: ColorScheme?
-    var backdrop: IntroBackdrop?
+    var kind: Kind
+    public var title: LocalizedStringResource?
+    public var message: LocalizedStringResource?
+    public var artwork: IntroArtwork?
+    public var placement: Placement
+    public var isRequired: Bool
+    /// `nil` uses the flow's own labels.
+    public var buttonLabel: LocalizedStringResource?
+    /// `nil` uses the theme's palette.
+    public var palette: IntroPalette?
+    public var colorScheme: ColorScheme?
+    /// `nil` uses the theme's backdrop.
+    public var backdrop: IntroBackdrop?
+    /// The options of a choice step, and empty for any other.
+    public var options: [IntroOption] {
+        get { if case .choice(let options, _, _) = kind { options } else { [] } }
+        set { if case .choice(_, let selection, let layout) = kind { kind = .choice(options: newValue, selection: selection, layout: layout) } }
+    }
 
     /// Artwork, a headline and a sentence or two.
     public static func page(
@@ -75,6 +84,27 @@ public struct IntroStep: Identifiable, Sendable {
     ) -> IntroStep {
         IntroStep(id: id, kind: .text(placeholder: placeholder, morphsToInitial: morphsToInitial, isValid: isValid),
                   title: title, message: message, artwork: artwork, placement: .compact, isRequired: isRequired)
+    }
+
+    /// A number chosen with a slider. The stage is the number, and changes shape as the slider moves.
+    ///
+    /// Read the answer with ``IntroResult/number(_:)``.
+    ///
+    /// - Parameters:
+    ///   - initial: Where the slider starts. Continuing without touching it gives this answer.
+    ///   - label: How a value looks on the stage. Keep it to a few characters, such as "7" or "$50".
+    public static func number(
+        _ id: String,
+        title: LocalizedStringResource,
+        message: LocalizedStringResource? = nil,
+        in range: ClosedRange<Double>,
+        step: Double = 1,
+        initial: Double,
+        label: @escaping @Sendable (Double) -> String = { $0.formatted() }
+    ) -> IntroStep {
+        let initial = min(max(initial, range.lowerBound), range.upperBound)
+        return IntroStep(id: id, kind: .number(range: range, step: step, initial: initial, label: label),
+                         title: title, message: message, placement: .hero, isRequired: false)
     }
 
     /// Explains why a permission helps, then calls `request` when the person continues.
