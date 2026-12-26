@@ -142,18 +142,56 @@ final class FlowTests: XCTestCase {
         XCTAssertFalse(next.isEnabled, "a handle with spaces must not pass")
     }
 
-    func testGalleryAfterSplash() {
+    func testHome() {
         launch(nil)
-        snapshot("gallery-0-splash", after: 2.2)
-        XCTAssertTrue(app.buttons["preset.short-video"].waitForExistence(timeout: 8))
-        snapshot("gallery-1", after: 2.5)
-        app.buttons["look.orange-black"].tap()
-        snapshot("gallery-2-orange-black", after: 1.2)
+        snapshot("home-0-splash", after: 2.2)
+        XCTAssertTrue(app.staticTexts["home.name.short-video"].waitForExistence(timeout: 8))
+        snapshot("home-1", after: 2)
+        app.swipeStage()
+        XCTAssertTrue(app.staticTexts["home.name.invoicing"].waitForExistence(timeout: 3), "a swipe shows the next flow")
+        snapshot("home-2-swiped", after: 1.5)
+        app.buttons["home.next"].tap()
+        XCTAssertTrue(app.staticTexts["home.name.sleep"].waitForExistence(timeout: 3))
+        snapshot("home-3-next", after: 1.5)
+
+        app.pickCategory("Graphics & Design")
+        app.buttons["home.all"].tap()
+        XCTAssertTrue(app.buttons["flow.carousel"].waitForExistence(timeout: 3))
+        snapshot("home-4-graphics", after: 1.5)
+        app.buttons["flow.carousel"].tap()
+        XCTAssertTrue(app.staticTexts["home.name.carousel"].waitForExistence(timeout: 3), "picking a flow brings it to the stage")
+        snapshot("home-5-carousel", after: 1.8)
+        app.buttons["home.play"].tap()
+        expectStep("grid")
+    }
+
+    func testHomeInOtherColors() {
+        launch(nil)
+        XCTAssertTrue(app.staticTexts["home.name.short-video"].waitForExistence(timeout: 12))
         app.pickCategory("Finance")
-        snapshot("gallery-3-finance", after: 1.2)
-        app.buttons["preset.invoicing"].tap()
+        app.buttons["home.colors"].tap()
+        XCTAssertTrue(app.buttons["look.orange-black"].waitForExistence(timeout: 3))
+        app.buttons["look.orange-black"].tap()
+        snapshot("home-6-colors", after: 1.2)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.81))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.99)))
+        XCTAssertTrue(app.buttons["look.orange-black"].waitForNonExistence(timeout: 3))
+        app.buttons["home.next"].tap()
+        XCTAssertTrue(app.staticTexts["home.name.invoicing"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["home.next"].isEnabled, "Finance has two flows")
+        app.buttons["home.play"].tap()
         expectStep("send")
-        snapshot("gallery-4-invoicing-orange-black", after: 1.2)
+    }
+
+    func testHomeWithLargeTextAndLandscape() {
+        launch(nil, ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
+        XCTAssertTrue(app.buttons["home.play"].waitForExistence(timeout: 12))
+        snapshot("home-7-large", after: 2)
+        XCTAssertTrue(app.buttons["home.play"].isHittable)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        snapshot("home-8-landscape", after: 2)
+        XCTAssertTrue(app.buttons["home.play"].isHittable)
+        XCUIDevice.shared.orientation = .portrait
     }
 
     func testTouchPushesParticles() {
@@ -209,6 +247,12 @@ final class FlowTests: XCTestCase {
 
 private extension XCUIApplication {
     /// Scrolls the row of categories until one is on screen, then taps it.
+    func swipeStage() {
+        let stage = descendants(matching: .any)["home.stage"].firstMatch
+        stage.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: stage.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5)))
+    }
+
     func pickCategory(_ name: String) {
         let chip = buttons["category.\(name)"]
         for _ in 0..<8 where !(chip.exists && frame.contains(chip.frame)) {

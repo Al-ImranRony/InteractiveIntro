@@ -1,103 +1,58 @@
 import InteractiveIntro
 import SwiftUI
 
-/// Every preset, by App Store category, in any colors.
+/// The flows of a category side by side. Picking one brings it to the stage.
 struct GalleryView: View {
-    @State var look: Look
-    @State private var category: IntroCategory?
-    @State private var playing: Playing?
+    let flows: [DemoFlow]
+    let colors: IntroColors?
+    let pick: (DemoFlow) -> Void
 
-    private struct Playing: Identifiable {
-        let preset: IntroPreset
-        var usesFootage = false
-        var id: String { preset.id }
-    }
-
-    private var presets: [IntroPreset] { category.map(IntroPreset.presets) ?? IntroPreset.all }
-    private let palette = IntroTheme.studio.palette
+    @State private var filmed: DemoFlow?
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("A first impression for every kind of app")
-                        .font(.largeTitle.weight(.bold))
-                        .accessibilityAddTraits(.isHeader)
-                    Text("Pick a category, try your colors, then tap to play.")
-                        .foregroundStyle(palette.secondaryInk)
-                }
-                .padding(.horizontal, 20)
-                categories
+        NavigationStack {
+            ScrollView {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 158), spacing: 12)], spacing: 12) {
-                    ForEach(presets) { preset in tile(preset) }
+                    ForEach(flows) { flow in tile(flow) }
                 }
-                .padding(.horizontal, 16)
+                .padding(16)
             }
-            .padding(.vertical, 20)
+            .navigationTitle("All flows")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
-        .foregroundStyle(palette.ink)
-        .background(palette.background)
-        .safeAreaInset(edge: .bottom) { LookBar(look: $look) }
-        .environment(\.colorScheme, .light)
-        .fullScreenCover(item: $playing) { item in
-            PresetPlayer(preset: item.preset, colors: look.colors, usesFootage: item.usesFootage) { playing = nil }
-        }
+        .fullScreenCover(item: $filmed) { flow in FlowPlayer(flow: flow, colors: colors, usesFootage: true) { filmed = nil } }
     }
 
-    private var categories: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 8) {
-                chip("All", nil)
-                ForEach(IntroCategory.allCases) { chip($0.rawValue, $0) }
-            }
-            .padding(.horizontal, 20)
-        }
-        .scrollIndicators(.hidden)
-    }
-
-    private func chip(_ name: String, _ value: IntroCategory?) -> some View {
-        let isSelected = category == value
-        return Button {
-            withAnimation(.smooth(duration: 0.35)) { category = value }
-        } label: {
-            Text(name)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(isSelected ? palette.background : palette.ink)
-                .padding(.horizontal, 15)
-                .frame(minHeight: 44)
-                .background(isSelected ? palette.ink : palette.surface, in: Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-        .accessibilityIdentifier("category.\(name)")
-    }
-
-    private func tile(_ preset: IntroPreset) -> some View {
-        Button { playing = Playing(preset: preset) } label: { PresetTile(preset: preset, colors: look.colors) }
+    private func tile(_ flow: DemoFlow) -> some View {
+        Button { pick(flow) } label: { FlowTile(flow: flow, colors: colors) }
             .buttonStyle(.plain)
-            .accessibilityIdentifier("preset.\(preset.id)")
+            .accessibilityIdentifier("flow.\(flow.id)")
             .contextMenu {
-                Button("Copy Swift code", systemImage: "doc.on.doc") { UIPasteboard.general.string = preset.code(colors: look.colors) }
-                if preset.id == IntroPreset.shortVideo.id {
-                    Button("Play with sample videos", systemImage: "film") { playing = Playing(preset: preset, usesFootage: true) }
+                if case .preset(let preset) = flow.content {
+                    Button("Copy Swift code", systemImage: "doc.on.doc") { UIPasteboard.general.string = preset.code(colors: colors) }
+                    if preset.id == IntroPreset.shortVideo.id {
+                        Button("Play with sample videos", systemImage: "film") { filmed = flow }
+                    }
                 }
             }
     }
 }
 
-private struct PresetTile: View {
-    let preset: IntroPreset
+private struct FlowTile: View {
+    let flow: DemoFlow
     let colors: IntroColors?
 
     var body: some View {
-        let theme = IntroConfiguration.preset(preset, name: "", colors: colors).theme
+        let theme = flow.theme(colors: colors)
         VStack(alignment: .leading, spacing: 3) {
-            IntroArtworkView(preset.artwork, theme: theme, isSmall: true)
+            IntroArtworkView(flow.artwork, theme: theme, isSmall: true)
                 .frame(maxWidth: .infinity)
                 .frame(height: 118)
                 .padding(.bottom, 14)
-            Text(preset.name).font(theme.typography.button.weight(.bold)).foregroundStyle(theme.palette.ink)
-            Text(preset.summary)
+            Text(verbatim: flow.name).font(theme.typography.button.weight(.bold)).foregroundStyle(theme.palette.ink)
+            Text(verbatim: flow.summary)
                 .font(.caption)
                 .foregroundStyle(theme.palette.secondaryInk)
                 .lineLimit(2, reservesSpace: true)
@@ -105,6 +60,7 @@ private struct PresetTile: View {
         }
         .padding(16)
         .background(theme.palette.background, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(theme.palette.ink.opacity(0.08)) }
         .contentShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
     }
 }

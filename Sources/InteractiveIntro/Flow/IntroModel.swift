@@ -8,8 +8,8 @@ final class IntroModel {
     enum Phase: Equatable { case splash, steps, leaving, done }
 
     let configuration: IntroConfiguration
-    /// The steps being shown in this launch. Empty for a splash on its own.
-    let steps: [IntroStep]
+    /// Every step this launch could show. Empty for a splash on its own.
+    let allSteps: [IntroStep]
     let showsSplash: Bool
 
     private(set) var phase: Phase
@@ -28,7 +28,7 @@ final class IntroModel {
 
         let needsSteps = !configuration.steps.isEmpty
             && configuration.persistence.needsToShow(configuration.id, version: configuration.version)
-        steps = needsSteps ? configuration.steps : []
+        allSteps = needsSteps ? configuration.steps : []
         showsSplash = switch configuration.splash?.frequency {
         case nil: false
         case .everyLaunch: true
@@ -41,6 +41,20 @@ final class IntroModel {
 
     /// The app's own content waits for a first run to end, so it does not start work underneath it.
     var mountsContent: Bool { steps.isEmpty || phase == .leaving || phase == .done }
+
+    /// The steps the answers so far lead to.
+    var steps: [IntroStep] {
+        guard allSteps.contains(where: { $0.condition != nil }) else { return allSteps }
+        let answers = answersSoFar
+        return allSteps.filter { $0.condition?(answers) ?? true }
+    }
+
+    var answersSoFar: IntroResult { IntroResult(outcome: .completed, answers: answers) }
+
+    /// True while a scene wants swipes for itself.
+    var isHeld: Bool {
+        if case .scene(let part) = currentStep?.kind { part.isHeld() } else { false }
+    }
 
     var currentStep: IntroStep? { steps.indices.contains(currentIndex) ? steps[currentIndex] : nil }
 
@@ -60,7 +74,7 @@ final class IntroModel {
     }
 
     var canSkip: Bool {
-        guard configuration.allowsSkipping, let step = currentStep, !isLastStep else { return false }
+        guard configuration.allowsSkipping, let step = currentStep, step.isSkippable, !isLastStep else { return false }
         // Once a permission has been explained, the system prompt has to follow.
         if case .permission = step.kind { return false }
         return isSatisfied(step)
@@ -154,13 +168,17 @@ final class IntroModel {
     /// The main button. Asks for the permission first when the step has one.
     func advance() async {
         guard phase == .steps, canContinue, let step = currentStep else { return }
+        if case .scene(let part) = step.kind, part.proceed() { return }
         if case .permission(let request) = step.kind, answers[step.id] == nil {
             isRequestingPermission = true
             let granted = await request()
-            isRequestingPermission = false
-            guard phase == .steps else { return }
+            guard phase == .steps else { return isRequestingPermission = false }
             answers[step.id] = .permission(granted: granted)
             onEvent(.permissionAnswered(id: step.id, granted: granted))
+            // The next step may only exist now. The pager needs a moment to lay it out before it can go there.
+            if !isLastStep { try? await Task.sleep(for: .milliseconds(60)) }
+            isRequestingPermission = false
+            guard phase == .steps else { return }
         }
         acceptNumbers(before: currentIndex + 1)
         if isLastStep {

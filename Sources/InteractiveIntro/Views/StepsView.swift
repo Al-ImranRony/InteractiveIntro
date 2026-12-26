@@ -6,17 +6,20 @@ struct StepsView: View {
     let progress: StageProgress
     /// Until the splash animation has landed, the pager leaves the stage alone.
     let isHandedOver: Bool
+    /// False behind the splash.
+    let isReadable: Bool
 
     private var theme: IntroTheme { model.configuration.theme }
     private var palette: IntroPalette { model.palette(for: model.currentStep) }
 
     var body: some View {
         VStack(spacing: 0) {
-            IntroHeader(model: model, progress: progress, palette: palette)
+            controls(IntroHeader(model: model, progress: progress, palette: palette))
             StepPager(model: model, progress: progress, isHandedOver: isHandedOver)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { progress.content = $0 }
-            IntroFooter(model: model, progress: progress, palette: palette)
+            controls(IntroFooter(model: model, progress: progress, palette: palette))
         }
+        .readable(isReadable)
         .animation(.smooth(duration: 0.35), value: model.currentIndex)
         .sensoryFeedback(.selection, trigger: model.currentIndex) { _, _ in theme.haptics }
         .sensoryFeedback(.impact(weight: .light), trigger: model.answers) { _, _ in
@@ -26,6 +29,13 @@ struct StepsView: View {
             default: false
             }
         }
+    }
+
+    /// Behind the splash the buttons only hold their place. UI tests can find even a button that is hidden
+    /// from accessibility, and would tap it before it is there.
+    @ViewBuilder
+    private func controls(_ content: some View) -> some View {
+        if isReadable { content } else { content.hidden() }
     }
 }
 
@@ -45,7 +55,7 @@ private struct StepPager: View {
                     ForEach(model.reachableSteps) { step in
                         StepView(model: model, step: step, progress: progress)
                             .frame(width: proxy.size.width, height: proxy.size.height)
-                            .accessibilityHidden(step.id != model.currentStep?.id)
+                            .readable(step.id == model.currentStep?.id)
                     }
                 }
                 .scrollTargetLayout()
@@ -67,7 +77,7 @@ private struct StepPager: View {
             .scrollIndicators(.hidden)
             .scrollPosition(id: Binding(get: { model.currentStep?.id }, set: { if let id = $0 { model.moved(to: id) } }))
             .animation(reduceMotion ? nil : .smooth(duration: 0.65), value: model.currentIndex)
-            .scrollDisabled(!isHandedOver || model.isRequestingPermission)
+            .scrollDisabled(!isHandedOver || model.isRequestingPermission || model.isHeld)
         }
     }
 
@@ -87,7 +97,7 @@ private struct IntroHeader: View {
     var body: some View {
         HStack(spacing: 12) {
             Button { model.back() } label: {
-                Image(systemName: "chevron.backward").font(.body.weight(.semibold)).frame(width: 44, height: 44).contentShape(Rectangle())
+                Image(systemName: "chevron.backward").font(.body.weight(.semibold)).dynamicTypeSize(...DynamicTypeSize.accessibility1).frame(width: 44, height: 44).contentShape(Rectangle())
             }
             .accessibilityLabel(Text(configuration.labels.back))
             .accessibilityIdentifier("intro.back")
@@ -95,16 +105,18 @@ private struct IntroHeader: View {
 
             Group {
                 switch configuration.theme.progress {
-                case .bar: BarProgress(count: model.steps.count, progress: progress, palette: palette)
+                case .bar:
+                    BarProgress(count: model.steps.count, progress: progress, palette: palette).introProgressAccessibility(model)
                 case .counter:
                     Text(verbatim: "\(model.currentIndex + 1)/\(model.steps.count)")
                         .font(configuration.theme.typography.caption.monospacedDigit())
                         .contentTransition(.numericText())
-                case .dots, .none: Color.clear.frame(height: 1)
+                        .introProgressAccessibility(model)
+                // The footer has the dots.
+                case .dots: Color.clear.frame(height: 1)
+                case .none: Color.clear.frame(height: 1).introProgressAccessibility(model)
                 }
             }
-            .introProgressAccessibility(model)
-            .accessibilityHidden(configuration.theme.progress.isInFooter)
             .frame(maxWidth: .infinity)
 
             Button { model.skip() } label: {
@@ -119,7 +131,6 @@ private struct IntroHeader: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(palette.ink)
-        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .padding(.leading, 12)
         .padding(.trailing, 20)
         .frame(minHeight: 52)

@@ -1,17 +1,21 @@
 import SwiftUI
 
 /// A single artwork drawn with a theme's particles, for use elsewhere in your app: empty states,
-/// headers, or a "Replay intro" row.
+/// headers, or a "Replay intro" row. Give it another artwork and the particles reshape into it.
 public struct IntroArtworkView: View {
     private let artwork: IntroArtwork
     private let theme: IntroTheme
     private let detail: ArtworkLibrary.Detail
+    private let touch: CGPoint?
     @State private var library: ArtworkLibrary
     @State private var renderer: StageRenderer
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// - Parameter isSmall: Uses fewer, larger particles. Best below about 150 points.
-    public init(_ artwork: IntroArtwork, theme: IntroTheme, isSmall: Bool = false) {
+    /// - Parameters:
+    ///   - isSmall: Uses fewer, larger particles. Best below about 150 points.
+    ///   - touch: Where a finger is, in this view's coordinates. The particles react to it as the theme says.
+    public init(_ artwork: IntroArtwork, theme: IntroTheme, isSmall: Bool = false, touch: CGPoint? = nil) {
+        self.touch = touch
         detail = isSmall ? .compact : .full
         self.artwork = artwork
         self.theme = theme
@@ -29,7 +33,7 @@ public struct IntroArtworkView: View {
                 renderer.draw(
                     StageRenderer.Input(
                         stops: [StageStop(artwork: artwork, detail: detail, rect: rect, palette: theme.palette)],
-                        library: library, position: 0, exit: 0, touch: nil,
+                        library: library, position: 0, exit: 0, touch: touch,
                         time: timeline.date.timeIntervalSinceReferenceDate, reduceMotion: reduceMotion
                     ),
                     in: &context, size: size

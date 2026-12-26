@@ -5,13 +5,15 @@ import SwiftUI
 struct DemoApp: App {
     var body: some Scene {
         WindowGroup {
-            // For tests and recordings: `-preset sleep` opens one flow, and `-colors orange-black` recolors it.
+            // For tests and recordings: `-flow carousel` or `-preset sleep` opens one flow, and `-colors orange-black` recolors it.
             let arguments = UserDefaults.standard
             let look = Look.all.first { $0.id == arguments.string(forKey: "colors") } ?? .original
-            if let id = arguments.string(forKey: "preset"), let preset = IntroPreset.all.first(where: { $0.id == id }) {
+            if arguments.string(forKey: "flow") == "carousel" {
+                CarouselPlayer()
+            } else if let id = arguments.string(forKey: "preset"), let preset = IntroPreset.all.first(where: { $0.id == id }) {
                 PresetPlayer(preset: preset, colors: look.colors, usesFootage: arguments.bool(forKey: "footage"))
             } else {
-                GalleryView(look: look).introFlow(.demo)
+                HomeView(look: look).introFlow(.demo)
             }
         }
     }

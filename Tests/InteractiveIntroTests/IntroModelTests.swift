@@ -29,6 +29,13 @@ struct IntroModelTests {
         ))
     }
 
+    @Test func aStepCanLeaveSkipOut() {
+        let model = model([page("1"), page("2").skippable(false), page("3")])
+        #expect(model.canSkip)
+        model.moved(to: "2")
+        #expect(!model.canSkip)
+    }
+
     // MARK: Starting
 
     @Test func firstRunShowsSplashThenSteps() {

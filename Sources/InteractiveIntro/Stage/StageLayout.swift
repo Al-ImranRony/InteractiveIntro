@@ -66,6 +66,13 @@ struct StageLayout: Equatable {
         }
     }
 
+    /// The whole room a scene has: the full width above the text, or the leading side on a wide screen.
+    var scene: CGRect {
+        guard isWide else { return CGRect(x: 0, y: content.minY, width: container.width, height: reservedHeight(for: .hero)) }
+        let width = reservedWidth(for: .hero)
+        return CGRect(x: isRightToLeft ? content.maxX - width : content.minX, y: content.minY, width: width, height: content.height)
+    }
+
     /// The distance from the screen edge to the text column.
     static func sideMargin(for width: CGFloat) -> CGFloat { max(margin, (width - maximumTextWidth) / 2) }
 

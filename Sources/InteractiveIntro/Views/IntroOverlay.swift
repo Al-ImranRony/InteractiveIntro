@@ -24,6 +24,10 @@ struct IntroOverlay: View {
     @State private var library: ArtworkLibrary
     @State private var showsTitle = false
     @State private var isHandedOver = false
+    /// Set once the first step has started to fade in, so VoiceOver never lands on something invisible.
+    @State private var isReadable = false
+    /// Set a moment after the flow ends, once the app's own screen has been built.
+    @State private var isFlyingApart = false
     @GestureState private var touch: CGPoint?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -40,12 +44,14 @@ struct IntroOverlay: View {
                 SplashTitle(splash: splash, theme: configuration.theme, isShown: showsTitle, progress: progress)
                     .transition(.opacity.animation(.easeOut(duration: 0.3)))
             }
-            if model.phase == .steps {
-                StepsView(model: model, progress: progress, isHandedOver: isHandedOver)
-                    .transition(.asymmetric(
-                        insertion: .opacity.animation(.easeOut(duration: 0.6).delay(0.35)),
-                        removal: .opacity.animation(.easeOut(duration: 0.25))
-                    ))
+            if !model.steps.isEmpty {
+                // Built behind the splash before anything moves. Built at the handover, it would hold up the particles.
+                let isShown = model.phase == .steps || (model.phase == .leaving && !isFlyingApart)
+                StepsView(model: model, progress: progress, isHandedOver: isHandedOver,
+                          isReadable: isReadable)
+                    .opacity(isShown ? 1 : 0)
+                    .animation(isShown ? .easeOut(duration: 0.6).delay(0.35) : .easeOut(duration: 0.25), value: isShown)
+                    .allowsHitTesting(model.phase == .steps)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -75,7 +81,7 @@ struct IntroOverlay: View {
     private var respondsToTouch: Bool {
         if model.phase == .steps {
             switch model.currentStep?.kind {
-            case .custom, .number: return false
+            case .custom, .scene, .number: return false
             default: break
             }
         }
@@ -88,6 +94,7 @@ struct IntroOverlay: View {
         model.start()
         guard model.showsSplash, let splash = configuration.splash else {
             withAnimation(.smooth(duration: reduceMotion ? 0.3 : 1.2)) { progress.position = 2 }
+            isReadable = true
             isHandedOver = true
             await loadSteps()
             await loadOptions()
@@ -109,13 +116,16 @@ struct IntroOverlay: View {
         model.finishSplash()
         guard model.phase == .steps else { return }
         withAnimation(.smooth(duration: reduceMotion ? 0.3 : 1.2)) { progress.position = 2 }
-        try? await Task.sleep(for: .seconds(reduceMotion ? 0.3 : 0.9))
+        try? await Task.sleep(for: .seconds(0.36))
+        isReadable = true
+        if !reduceMotion { try? await Task.sleep(for: .seconds(0.54)) }
         isHandedOver = true
         await loadOptions()
     }
 
     private func loadSteps() async {
-        for step in model.steps {
+        for run in SceneRun.runs(of: model.allSteps) { await run.scene.prepare() }
+        for step in model.allSteps {
             if let artwork = model.artwork(for: step) { await library.load(artwork, step.detail) }
         }
     }
@@ -125,7 +135,7 @@ struct IntroOverlay: View {
         for step in model.steps {
             switch step.kind {
             case .choice(let options, _, _):
-                for symbol in options.compactMap(\.symbol) { await library.load(.symbol(symbol), step.detail) }
+                for symbol in options.compactMap(\.symbol) { await library.load(.symbol(symbol), step.detail, scale: 2) }
             case .number(let range, let stride, _, let label):
                 let values = Array(Swift.stride(from: range.lowerBound, through: range.upperBound, by: stride))
                 // Longer sliders are sampled as they move.
@@ -137,6 +147,9 @@ struct IntroOverlay: View {
     }
 
     private func leave() async {
+        // The app's screen is being built right now. Wait for that, so it cannot hold up the animation.
+        try? await Task.sleep(for: .milliseconds(50))
+        isFlyingApart = true
         let duration = reduceMotion ? 0.35 : 0.9
         withAnimation(reduceMotion ? .easeOut(duration: duration) : .easeIn(duration: duration)) { progress.exit = 1 }
         try? await Task.sleep(for: .seconds(duration))

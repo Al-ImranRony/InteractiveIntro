@@ -32,6 +32,8 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: Interactive Intro
+        # Lets animations run at 120 Hz on iPhones that can.
+        CADisableMinimumFrameDurationOnPhone: true
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         # For the presets' permission steps.

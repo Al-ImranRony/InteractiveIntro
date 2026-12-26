@@ -1,4 +1,7 @@
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 
 /// The backdrop and the particles, both driven by the stage position.
 struct StageBackground: View {
@@ -8,7 +11,9 @@ struct StageBackground: View {
     let touch: CGPoint?
 
     @State private var renderer: StageRenderer
-    @Environment(\.scenePhase) private var scenePhase
+    /// Whether a touch or a change of artwork is playing out.
+    @State private var isLively = false
+    @State private var isInBackground = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -27,22 +32,45 @@ struct StageBackground: View {
             BackdropLayers(
                 backdrops: stops.indices.map(model.backdrop(at:)),
                 position: progress.position,
-                isPaused: scenePhase == .background || reduceMotion
+                isPaused: isInBackground || reduceMotion
             )
             StageCanvas(
                 stops: stops,
                 library: library,
                 renderer: renderer,
                 touch: touch.map { CGPoint(x: $0.x - progress.container.minX, y: $0.y - progress.container.minY) },
-                isPaused: scenePhase == .background || reduceMotion,
+                isPaused: isInBackground || reduceMotion,
+                isLively: isLively || touch != nil,
                 reduceMotion: reduceMotion,
                 position: progress.position,
                 exit: progress.exit
             )
+            SceneLayers(
+                runs: SceneRun.runs(of: model.steps),
+                area: StageLayout(progress, theme: model.configuration.theme, layoutDirection: layoutDirection, dynamicTypeSize: dynamicTypeSize).scene,
+                answers: model.answersSoFar,
+                theme: model.configuration.theme,
+                isPaused: isInBackground,
+                position: progress.position
+            )
+            .scaleEffect(reduceMotion ? 1 : 1 + pow(progress.exit, 2) * 0.35)
         }
         .compositingGroup()
         .opacity(1 - pow(progress.exit, 2))
         .accessibilityHidden(true)
+        .onBackgroundChange { isInBackground = $0 }
+        .task(id: Activity(isTouching: touch != nil, artworks: stops.map(\.artwork?.key), loaded: library.count)) {
+            isLively = true
+            // Longer than a change of artwork, and than the particles take to let go of a finger.
+            try? await Task.sleep(for: .seconds(1.5))
+            if !Task.isCancelled { isLively = false }
+        }
+    }
+
+    private struct Activity: Equatable {
+        var isTouching: Bool
+        var artworks: [String?]
+        var loaded: Int
     }
 
     private var stops: [StageStop] {
@@ -55,6 +83,11 @@ struct StageBackground: View {
                       opacity: splash == nil ? 0 : 1, resolves: splash?.resolvesToArtwork ?? false)
         ]
         for step in model.steps {
+            if case .scene = step.kind {
+                // The scene takes the particles' place.
+                stops.append(StageStop(palette: step.palette ?? theme.palette, opacity: 0))
+                continue
+            }
             let artwork = step.placement == .dispersed ? nil : model.artwork(for: step)
             stops.append(StageStop(
                 artwork: artwork,
@@ -96,13 +129,15 @@ extension IntroModel {
     }
 }
 
-/// Redraws on every frame, and once per step of any animation on `position` or `exit`.
+/// Redraws once per step of any animation on `position` or `exit`, on every frame while something else
+/// is happening, and at half the rate while the particles only drift.
 private struct StageCanvas: View, Animatable {
     let stops: [StageStop]
     let library: ArtworkLibrary
     let renderer: StageRenderer
     let touch: CGPoint?
     let isPaused: Bool
+    let isLively: Bool
     let reduceMotion: Bool
     var position: Double
     var exit: Double
@@ -115,7 +150,7 @@ private struct StageCanvas: View, Animatable {
     var body: some View {
         // Read here so the canvas redraws when artwork arrives, even while paused.
         let loaded = library.count
-        TimelineView(.animation(paused: isPaused)) { timeline in
+        TimelineView(.animation(minimumInterval: isLively ? nil : 1 / 30, paused: isPaused)) { timeline in
             Canvas { context, size in
                 _ = loaded
                 renderer.draw(
@@ -128,5 +163,18 @@ private struct StageCanvas: View, Animatable {
             }
         }
         .allowsHitTesting(false)
+    }
+}
+
+private extension View {
+    /// Follows the app itself. In a hosting controller inside a UIKit app, `scenePhase` says "background" all the time.
+    @ViewBuilder
+    func onBackgroundChange(_ action: @escaping (Bool) -> Void) -> some View {
+        #if canImport(UIKit)
+        onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in action(true) }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in action(false) }
+        #else
+        self
+        #endif
     }
 }

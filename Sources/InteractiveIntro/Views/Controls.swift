@@ -94,13 +94,38 @@ struct BarProgress: View {
 extension View {
     /// Keeps a control's space while hiding it from sight, touch and VoiceOver.
     func shown(_ isShown: Bool) -> some View {
-        opacity(isShown ? 1 : 0).disabled(!isShown).accessibilityHidden(!isShown)
+        opacity(isShown ? 1 : 0).disabled(!isShown).modifier(Readable(isReadable: isShown))
     }
+
+    /// Hides a view from VoiceOver, and everything in it that uses `readable` or `shown`.
+    func readable(_ isReadable: Bool) -> some View { modifier(Readable(isReadable: isReadable)) }
 
     @MainActor
     func introProgressAccessibility(_ model: IntroModel) -> some View {
         accessibilityElement(children: .ignore)
+            // As tall as a control, so it is easy to land on.
+            .contentShape(.accessibility, Rectangle().inset(by: -19))
             .accessibilityLabel(Text(model.configuration.labels.progress(model.currentIndex + 1, model.steps.count)))
             .accessibilityIdentifier("intro.progress")
+    }
+}
+
+/// An inner `accessibilityHidden(false)` wins over an outer `true`, so views pass the answer down instead.
+private struct Readable: ViewModifier {
+    let isReadable: Bool
+    @Environment(\.isReadable) private var isParentReadable
+
+    func body(content: Content) -> some View {
+        let result = isReadable && isParentReadable
+        content.accessibilityHidden(!result).environment(\.isReadable, result)
+    }
+}
+
+private struct ReadableKey: EnvironmentKey { static let defaultValue = true }
+
+private extension EnvironmentValues {
+    var isReadable: Bool {
+        get { self[ReadableKey.self] }
+        set { self[ReadableKey.self] = newValue }
     }
 }

@@ -18,6 +18,7 @@ public struct IntroStep: Identifiable, Sendable {
         case text(placeholder: LocalizedStringResource, morphsToInitial: Bool, isValid: @Sendable (String) -> Bool)
         case number(range: ClosedRange<Double>, step: Double, initial: Double, label: @Sendable (Double) -> String)
         case permission(request: @MainActor @Sendable () async -> Bool)
+        case scene(SceneStep)
         case custom(showsControls: Bool, content: @MainActor @Sendable (IntroStepContext) -> AnyView)
     }
 
@@ -35,6 +36,10 @@ public struct IntroStep: Identifiable, Sendable {
     public var colorScheme: ColorScheme?
     /// `nil` uses the theme's backdrop.
     public var backdrop: IntroBackdrop?
+    /// Whether Skip is offered here, if the flow allows skipping at all.
+    var isSkippable = true
+    /// `nil` always shows the step.
+    var condition: (@MainActor @Sendable (IntroResult) -> Bool)?
     /// The options of a choice step, and empty for any other.
     public var options: [IntroOption] {
         get { if case .choice(let options, _, _) = kind { options } else { [] } }
@@ -158,6 +163,12 @@ public struct IntroStep: Identifiable, Sendable {
         }
     }
 
+    /// Leaves Skip out on this step, for example on a question that comes after the introduction.
+    public func skippable(_ isSkippable: Bool) -> IntroStep { with { $0.isSkippable = isSkippable } }
+
+    /// Shows the step only if the answers so far call for it. Until then it is not counted in the progress.
+    public func shown(when condition: @escaping @MainActor @Sendable (_ answers: IntroResult) -> Bool) -> IntroStep { with { $0.condition = condition } }
+
     public func backdrop(_ backdrop: IntroBackdrop) -> IntroStep { with { $0.backdrop = backdrop } }
 
     private func with(_ change: (inout IntroStep) -> Void) -> IntroStep {
@@ -204,6 +215,8 @@ public struct IntroStepContext {
     public let palette: IntroPalette
     /// This step's answer. Setting it satisfies a required step.
     @Binding public var answer: IntroAnswer?
+    /// All answers so far.
+    public let answers: IntroResult
     /// Moves to the next step, or ends the flow from the last one.
     public let advance: @MainActor () -> Void
 }

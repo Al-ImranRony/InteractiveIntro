@@ -16,7 +16,11 @@
 </p>
 
 <p align="center">
-  <img src="docs/media/tide.gif" width="270" alt="The Tide flow: particles gather into a logo, reshape on every swipe, follow the chosen answer, then scatter">
+  <img src="docs/media/home.gif" width="31%" alt="The demo's Home: a swipe reshapes the particles from a play button into an invoice, then waves, and the screen takes each flow's colors">
+  &nbsp;
+  <img src="docs/media/tide.gif" width="31%" alt="The Tide flow: particles gather into a logo, reshape on every swipe, follow the chosen answer, then scatter">
+  &nbsp;
+  <img src="docs/media/carousel.gif" width="31%" alt="The Carousel flow: loose photos are pulled into a collage, and a swipe cuts it into three posts">
 </p>
 
 One particle stage runs through the whole sequence. Dust gathers into your logo, the logo flows into
@@ -26,15 +30,18 @@ to make.
 
 - **Ready flows for all 27 App Store categories:** each with its own colors, type, motion and wording.
 - **Your colors:** give one or two, and any flow is repainted around them with readable text.
+- **Playable scenes:** let people try what your app does best before it has opened. Photo apps get one
+  ready made.
 - **Six kinds of step:** pages, choices, text questions, numbers, permissions and your own views.
 - **It reacts to answers:** pick "Feel calmer" and the particles become a leaf. Type a name and they
   become its first letter.
 - **Ready for production:** shows once, waits for launch work, reports analytics events and hands the
   answers back to your app.
+- **Smooth:** no late frames in the Carousel flow on an iPhone 16, measured in a Release build.
 - **Accessible:** Reduce Motion, Dynamic Type, VoiceOver and right-to-left are built in.
 
 [Install](#install) · [Quick start](#quick-start) · [Presets](#presets) · [Your colors](#your-colors) ·
-[Your own flow](#your-own-flow) · [Steps](#steps) · [Theme](#theme) ·
+[Your own flow](#your-own-flow) · [Steps](#steps) · [Scenes](#scenes) · [Theme](#theme) ·
 [Launch work](#launch-work) · [Answers and analytics](#answers-and-analytics) ·
 [Accessibility](#accessibility-and-languages) · [Demo](#demo)
 
@@ -75,6 +82,9 @@ In Xcode, choose **File › Add Package Dependencies** and enter:
 ```
 https://github.com/Al-ImranRony/InteractiveIntro
 ```
+
+Presets, brand colors and scenes are newer than release 2.0.0. Until 2.2 is out, set the dependency rule
+to **Branch** `main` to use them.
 
 ## Quick start
 
@@ -199,7 +209,7 @@ Anything can become particles:
 
 ```swift
 .symbol("moon.stars.fill")          // SF Symbol
-.image("Logo")                      // asset; a dark logo on white works too
+.image("Logo")                      // asset; app icons and dark logos on white work too
 .text("A")                          // letter, in the theme's glyph font
 .view(id: "badge") { MyBadge() }    // any SwiftUI view
 ```
@@ -252,6 +262,41 @@ permission and then let people put off the system prompt.
 
 `context` also has `advance()`, `isActive`, `theme` and `palette`. `IntroButtonStyle` gives your
 buttons the same look. Pass `showsControls: false` to hide the module's button.
+
+### Scenes
+
+A scene is a small, playable version of your product, drawn behind the steps that show it. Neighboring
+steps share one live scene, so the swipe between them scrubs a change instead of turning a page.
+
+`IntroCollage` is a ready one, for photo apps. People pull loose photos into a collage, swipe to cut it
+into a carousel, then see it made from their own pictures:
+
+```swift
+let samples = IntroCollage { await IntroCollage.thumbnails(of: sampleURLs) }
+let own = IntroCollage { await recentPhotos() }
+
+steps: [
+    samples.arrange("grid", title: "Layouts that fit"),
+    samples.carousel("carousel", title: "Carousels that swipe"),
+    .permission("photos", artwork: .symbol("photo.stack"), title: "Now with your photos", message: "See one made from them.") {
+        guard await askForPhotos() else { return false }
+        await own.load()
+        return true
+    },
+    own.yours("preview", title: "Here's yours") { answers in .carousel }
+        .shown { $0.isGranted("photos") == true && !own.isEmpty }
+]
+```
+
+`.shown { answers in }` works on every step. Until it returns true the step does not exist: it is not
+counted in the progress, and the flow ends or moves on without it.
+
+To build your own, make an `IntroScene` and give it to `.scene(...)` steps. It gets a `progress` that is 0
+on its first step, 1 on its second, and everything between during a swipe. The main button can act on the
+scene first (`proceed`), so people who miss a gesture still see what it does.
+`Demo/App/CarouselFlow.swift` is a complete flow.
+
+A collage holds what people have done so far, so create it together with the flow, not as a global.
 
 ## Theme
 
@@ -329,11 +374,17 @@ For a "Replay intro" button, present `IntroFlow` with `persistence: .none`, or c
 ## Demo
 
 Open `Demo/InteractiveIntroDemo.xcodeproj` and run it. On a device, choose your team under
-**Signing & Capabilities** first. Filter the gallery by category, pick a pair of colors or two of your
-own, and tap a flow to play it. When it ends, you can copy the Swift code for what you just saw.
+**Signing & Capabilities** first.
+
+Home is one live stage. Swipe and the particles reshape into the next flow, while the screen takes its
+colors. Hold a finger on them and they move aside. Narrow it down by category, try your own colors with
+the palette button, and tap **Play**. When a preset ends, you can copy the Swift code for what you just saw.
+
+**Carousel**, under Graphics & Design, is a whole onboarding for a photo app, with a collage people make themselves. Its code is
+[`Demo/App/CarouselFlow.swift`](Demo/App/CarouselFlow.swift).
 
 [`Demo/App/SystemPrompt.swift`](Demo/App/SystemPrompt.swift) shows the request behind each kind of
-permission step. Hold the short video tile to play it over real footage. Those videos come from the first
+permission step. Hold the short video tile in the grid to play it over real footage. Those videos come from the first
 version of this project and are for the demo only. They are not part of the package.
 
 The project file is generated by [XcodeGen](https://github.com/yonaskolb/XcodeGen) from
@@ -351,4 +402,5 @@ every preset from start to finish.
 
 ## License
 
-[MIT](LICENSE). The demo's videos are not covered by it.
+[MIT](LICENSE). The demo's videos and its sample photos
+([credits](Demo/App/Resources/Carousel/ATTRIBUTION.md)) are not covered by it.

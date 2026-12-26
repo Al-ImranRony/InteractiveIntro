@@ -44,15 +44,21 @@ struct StepView: View {
                 }
             }
             .padding(.leading, layout.reservedWidth(for: step.placement))
+            .overlay(alignment: .topLeading) {
+                if case .scene(let part) = step.kind {
+                    part.controls(context).frame(width: layout.scene.width, height: layout.scene.height)
+                }
+            }
         }
     }
 
     private var context: IntroStepContext {
         IntroStepContext(
-            isActive: model.currentStep?.id == step.id,
+            isActive: model.phase != .splash && model.currentStep?.id == step.id,
             theme: theme,
             palette: palette,
             answer: Binding(get: { model.answers[step.id] }, set: { model.setAnswer($0, for: step) }),
+            answers: model.answersSoFar,
             advance: { Task { await model.advance() } }
         )
     }
@@ -95,7 +101,7 @@ private struct StepBody: View {
             case .number(let range, let stride, _, let label):
                 NumberSlider(model: model, step: step, range: range, stride: stride, label: label, theme: theme, palette: palette)
                     .padding(.top, 10)
-            case .page, .permission, .custom:
+            case .page, .permission, .scene, .custom:
                 EmptyView()
             }
         }
