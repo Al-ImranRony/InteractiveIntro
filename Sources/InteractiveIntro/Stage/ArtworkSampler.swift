@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import SwiftUI
 
 /// Artwork broken down into particle positions, plus the sharp original.
 struct ArtworkSample: @unchecked Sendable { // CGImage is immutable.
@@ -28,8 +29,11 @@ enum ArtworkSampler {
         arrangement: IntroParticles.Arrangement,
         prefersMask: Bool
     ) -> ArtworkSample? {
-        guard let raster = Raster(source), let cropped = raster.cropped() else { return nil }
-        let grid = CoverageGrid(cropped, resolution: resolution)
+        guard let raster = Raster(source) else { return nil }
+        // An icon is shown whole, so its particles have to land where its mark is.
+        let isIcon = raster.content == .icon && !prefersMask
+        guard let shape = isIcon ? raster : raster.cropped() else { return nil }
+        let grid = CoverageGrid(shape, resolution: resolution)
 
         var points: [SIMD2<Float>]
         var radii: [Float]
@@ -69,8 +73,8 @@ enum ArtworkSampler {
         points = order.map { points[$0] }
         radii = order.map { radii[$0] }
 
-        let isMask = prefersMask || raster.isOpaque
-        guard let image = isMask ? cropped.maskImage() : cropped.crop(of: source) else { return nil }
+        let isMask = prefersMask || raster.content == .darkOnWhite
+        guard let image = isIcon ? source.roundedLikeAnIcon() : isMask ? shape.maskImage() : shape.crop(of: source) else { return nil }
         return ArtworkSample(points: points, radii: radii, image: image, isMask: isMask)
     }
 
@@ -95,9 +99,18 @@ private struct Raster {
     let width: Int
     let height: Int
     var coverage: [UInt8]
-    let isOpaque: Bool
+    let content: Content
     /// Where this raster sits in the image it came from.
     var origin = (x: 0, y: 0)
+
+    enum Content {
+        /// Artwork on nothing. Its transparency is its shape.
+        case cutOut
+        /// A black or gray logo on an opaque white ground.
+        case darkOnWhite
+        /// Any other opaque image, such as an app icon or a photo.
+        case icon
+    }
 
     init?(_ image: CGImage) {
         let width = image.width, height = image.height
@@ -113,22 +126,24 @@ private struct Raster {
         }
         guard isDrawn else { return nil }
 
-        let total = width * height
-        let opaqueCount = (0..<total).count { pixels[$0 * 4 + 3] > 250 }
-        let isOpaque = Double(opaqueCount) > Double(total) * 0.98
         self.width = width
         self.height = height
-        self.isOpaque = isOpaque
-        coverage = (0..<total).map { index in
-            let pixel = index * 4
-            guard isOpaque else { return pixels[pixel + 3] }
-            let luminance = (Int(pixels[pixel]) * 54 + Int(pixels[pixel + 1]) * 183 + Int(pixels[pixel + 2]) * 19) >> 8
-            return UInt8(clamping: 255 - luminance)
+        let total = width * height
+        let opaqueCount = (0..<total).count { pixels[$0 * 4 + 3] > 250 }
+        if Double(opaqueCount) <= Double(total) * 0.98 {
+            content = .cutOut
+            coverage = (0..<total).map { pixels[$0 * 4 + 3] }
+        } else if Ground.isDarkOnWhite(pixels, width: width, height: height) {
+            content = .darkOnWhite
+            coverage = (0..<total).map { 255 - Ground.luminance(pixels, $0 * 4) }
+        } else {
+            content = .icon
+            coverage = Ground.mark(pixels, width: width, height: height)
         }
     }
 
-    private init(width: Int, height: Int, coverage: [UInt8], isOpaque: Bool, origin: (x: Int, y: Int)) {
-        (self.width, self.height, self.coverage, self.isOpaque, self.origin) = (width, height, coverage, isOpaque, origin)
+    private init(width: Int, height: Int, coverage: [UInt8], content: Content, origin: (x: Int, y: Int)) {
+        (self.width, self.height, self.coverage, self.content, self.origin) = (width, height, coverage, content, origin)
     }
 
     func cropped() -> Raster? {
@@ -141,7 +156,7 @@ private struct Raster {
         }
         guard maxX >= minX, maxY >= minY else { return nil }
         let rows = (minY...maxY).flatMap { y in coverage[(y * width + minX)...(y * width + maxX)] }
-        return Raster(width: maxX - minX + 1, height: maxY - minY + 1, coverage: rows, isOpaque: isOpaque, origin: (minX, minY))
+        return Raster(width: maxX - minX + 1, height: maxY - minY + 1, coverage: rows, content: content, origin: (minX, minY))
     }
 
     func crop(of source: CGImage) -> CGImage? {
@@ -157,6 +172,81 @@ private struct Raster {
             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
             provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent
         )
+    }
+}
+
+/// Tells the mark in an opaque image from the ground it sits on.
+private enum Ground {
+    static func luminance(_ pixels: [UInt8], _ index: Int) -> UInt8 {
+        UInt8((Int(pixels[index]) * 54 + Int(pixels[index + 1]) * 183 + Int(pixels[index + 2]) * 19) >> 8)
+    }
+
+    private static func color(_ pixels: [UInt8], _ index: Int) -> SIMD3<Float> {
+        SIMD3(Float(pixels[index]), Float(pixels[index + 1]), Float(pixels[index + 2]))
+    }
+
+    /// Whether the border is white and everything on it is black or gray.
+    static func isDarkOnWhite(_ pixels: [UInt8], width: Int, height: Int) -> Bool {
+        let isBorderWhite = (0..<width).allSatisfy { x in
+            luminance(pixels, x * 4) > 235 && luminance(pixels, ((height - 1) * width + x) * 4) > 235
+        } && (0..<height).allSatisfy { y in
+            luminance(pixels, y * width * 4) > 235 && luminance(pixels, (y * width + width - 1) * 4) > 235
+        }
+        guard isBorderWhite else { return false }
+        var colorful = 0, marked = 0
+        for index in stride(from: 0, to: width * height * 4, by: 4) where luminance(pixels, index) < 215 {
+            let (red, green, blue) = (pixels[index], pixels[index + 1], pixels[index + 2])
+            marked += 1
+            if max(red, green, blue) - min(red, green, blue) > 40 { colorful += 1 }
+        }
+        return colorful * 20 < marked
+    }
+
+    /// How far each pixel is from the ground, which is estimated from the border so that gradients count as ground.
+    static func mark(_ pixels: [UInt8], width: Int, height: Int) -> [UInt8] {
+        let top = (0..<width).map { color(pixels, $0 * 4) }
+        let bottom = (0..<width).map { color(pixels, ((height - 1) * width + $0) * 4) }
+        let left = (0..<height).map { color(pixels, $0 * width * 4) }
+        let right = (0..<height).map { color(pixels, ($0 * width + width - 1) * 4) }
+
+        var distances = [Float](repeating: 0, count: width * height)
+        var histogram = [Int](repeating: 0, count: 443)
+        for y in 0..<height {
+            let down = (Float(y) + 0.5) / Float(height)
+            for x in 0..<width {
+                let across = (Float(x) + 0.5) / Float(width)
+                // Nearer borders count for more.
+                let weights = SIMD4(1 / down, 1 / (1 - down), 1 / across, 1 / (1 - across))
+                let sum = top[x] * weights.x + bottom[x] * weights.y + left[y] * weights.z + right[y] * weights.w
+                let difference = color(pixels, (y * width + x) * 4) - sum / weights.sum()
+                let distance = (difference * difference).sum().squareRoot()
+                distances[y * width + x] = distance
+                histogram[min(Int(distance), 442)] += 1
+            }
+        }
+
+        // The strongest tenth of a percent stands for the mark at full strength.
+        var remaining = width * height / 1000, strongest = 442
+        while strongest > 0, remaining >= histogram[strongest] { remaining -= histogram[strongest]; strongest -= 1 }
+        guard strongest > 24 else { return [UInt8](repeating: 255, count: width * height) }
+        let low = Float(strongest) * 0.2, high = Float(strongest) * 0.45
+        return distances.map { UInt8(min(max(($0 - low) / (high - low), 0), 1) * 255) }
+    }
+}
+
+private extension CGImage {
+    /// The image with the corners an app icon has on the Home Screen.
+    func roundedLikeAnIcon() -> CGImage? {
+        guard let context = CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+        let bounds = CGRect(x: 0, y: 0, width: width, height: height)
+        let radius = CGFloat(min(width, height)) * 0.225
+        context.addPath(Path(roundedRect: bounds, cornerRadius: radius, style: .continuous).cgPath)
+        context.clip()
+        context.draw(self, in: bounds)
+        return context.makeImage()
     }
 }
 

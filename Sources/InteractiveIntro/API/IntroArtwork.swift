@@ -18,8 +18,10 @@ public struct IntroArtwork: Sendable {
         IntroArtwork(source: .symbol(name, weight), key: "symbol:\(name):\(weight)")
     }
 
-    /// An image from an asset catalog. Transparent areas are ignored. If the image has none, its dark
-    /// areas are used, so a dark logo on white works as it is.
+    /// An image from an asset catalog. Transparent areas are ignored.
+    ///
+    /// An image without any, such as an app icon, is shown whole with rounded corners, and its particles
+    /// form the mark inside it. A black or gray logo on white is lifted off the white and drawn in the theme's ink.
     ///
     /// - Parameter tinted: Draws the sharp version in the theme's ink instead of its own colors.
     public static func image(_ name: String, bundle: Bundle? = nil, tinted: Bool = false) -> IntroArtwork {

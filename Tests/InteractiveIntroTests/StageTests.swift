@@ -40,6 +40,60 @@ struct StageTests {
         #expect(abs(sample.image.width - 160) <= 2)
     }
 
+    /// A square with no transparency, like any app icon: a mark on a ground that shades from top to bottom.
+    private func icon(ground: (CGFloat, CGFloat, CGFloat), mark: (CGFloat, CGFloat, CGFloat)) -> CGImage {
+        let context = CGContext(
+            data: nil, width: 300, height: 300, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )!
+        for row in 0..<300 {
+            let shade = 1 - CGFloat(row) / 300 * 0.35
+            context.setFillColor(CGColor(red: ground.0 * shade, green: ground.1 * shade, blue: ground.2 * shade, alpha: 1))
+            context.fill(CGRect(x: 0, y: row, width: 300, height: 1))
+        }
+        context.setFillColor(CGColor(red: mark.0, green: mark.1, blue: mark.2, alpha: 1))
+        context.fillEllipse(in: CGRect(x: 90, y: 90, width: 120, height: 120))
+        return context.makeImage()!
+    }
+
+    @Test(arguments: [
+        ((0.14, 0.22, 0.36), (0.97, 0.94, 0.89)), // Ivory on navy
+        ((0.02, 0.02, 0.02), (1, 0.55, 0)), // Orange on black
+        ((1, 0.42, 0.27), (1, 1, 1)), // White on coral
+        ((1, 1, 1), (0.1, 0.45, 0.95)) // Blue on white
+    ] as [((CGFloat, CGFloat, CGFloat), (CGFloat, CGFloat, CGFloat))])
+    func appIconKeepsItsColorsAndItsMark(ground: (CGFloat, CGFloat, CGFloat), mark: (CGFloat, CGFloat, CGFloat)) throws {
+        let sample = try #require(ArtworkSampler.sample(icon(ground: ground, mark: mark), count: 600, arrangement: .scattered, prefersMask: false))
+        #expect(!sample.isMask, "an icon is shown in its own colors")
+        #expect(sample.image.width == 300 && sample.image.height == 300, "and whole")
+        #expect(sample.points.count > 400)
+        // The mark spans 120 of 300 points, so its radius is 0.2.
+        for point in sample.points { #expect((point * point).sum().squareRoot() < 0.23, "particles form the mark, not the ground") }
+    }
+
+    @Test func tintedIconIsDrawnFromItsMark() throws {
+        let image = icon(ground: (0.14, 0.22, 0.36), mark: (0.97, 0.94, 0.89))
+        let sample = try #require(ArtworkSampler.sample(image, count: 600, arrangement: .scattered, prefersMask: true))
+        #expect(sample.isMask)
+        #expect(abs(sample.image.width - 120) <= 4, "only the mark is left")
+    }
+
+    @Test func opaqueImageWithoutAGroundIsShownAsItIs() throws {
+        // Stripes to every edge, as in a photo.
+        let context = CGContext(
+            data: nil, width: 300, height: 200, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )!
+        for column in 0..<30 {
+            context.setFillColor(CGColor(red: column % 2 == 0 ? 0.8 : 0.1, green: 0.3, blue: CGFloat(column) / 30, alpha: 1))
+            context.fill(CGRect(x: column * 10, y: 0, width: 10, height: 200))
+        }
+        let sample = try #require(ArtworkSampler.sample(context.makeImage()!, count: 600, arrangement: .scattered, prefersMask: false))
+        #expect(!sample.isMask)
+        #expect(sample.image.width == 300 && sample.image.height == 200)
+        #expect(sample.points.count > 400)
+    }
+
     @Test func emptyArtworkHasNoSample() {
         let context = CGContext(
             data: nil, width: 50, height: 50, bitsPerComponent: 8, bytesPerRow: 0,
