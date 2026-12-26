@@ -236,3 +236,7 @@ swift test
 
 runs the logic, sampling and layout tests on a Mac, with no simulator. The demo project's UI tests
 play every brand from start to finish.
+
+## License
+
+[MIT](LICENSE). The demo's videos are not covered by it.
